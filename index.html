@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>청령산 운해봉 1,708m & 여명 해변 3D 백패킹 시뮬레이터</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -10,23 +10,32 @@
     @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap');
     * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
     html, body {
-      margin: 0; padding: 0; width: 100%; height: 100%;
+      margin: 0; padding: 0; width: 100%; height: 100%; height: 100dvh;
       overflow: hidden; background: #090e1a;
       font-family: 'Noto Sans KR', -apple-system, BlinkMacSystemFont, sans-serif;
       color: #f8fafc; touch-action: none;
     }
     #canvas-container { position: fixed; inset: 0; width: 100%; height: 100%; }
     canvas { display: block; width: 100%; height: 100%; }
+    /* 모바일 노치/다이내믹 아일랜드 & 하단 홈 바 안전 영역 대응 */
+    #hud-top-bar {
+      padding-top: max(10px, env(safe-area-inset-top));
+      padding-left: max(10px, env(safe-area-inset-left));
+      padding-right: max(10px, env(safe-area-inset-right));
+    }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    #quick-btn-bar { touch-action: pan-x; -webkit-overflow-scrolling: touch; }
+    #control-panel { touch-action: pan-y; -webkit-overflow-scrolling: touch; }
     #cinema-vignette {
-      position: fixed; inset: 0; pointer-events: none; z-index: 5;
-      background: radial-gradient(ellipse at center, rgba(0,0,0,0) 56%, rgba(6,10,18,0.36) 100%);
-      transition: background 0.8s ease;
+      position: fixed; inset: 0; pointer-events: none; z-index: 4;
+      background: radial-gradient(ellipse at center, rgba(0,0,0,0) 58%, rgba(6,10,18,0.30) 100%);
+      transition: background 0.5s ease;
     }
     #film-grade-overlay {
       position: fixed; inset: 0; pointer-events: none; z-index: 5;
-      mix-blend-mode: soft-light; opacity: 0.34;
-      background: linear-gradient(180deg, rgba(255,190,130,0.22) 0%, rgba(255,245,230,0.06) 55%, rgba(30,45,75,0.22) 100%);
-      transition: background 0.9s ease, opacity 0.9s ease;
+      mix-blend-mode: soft-light; opacity: 0.25;
+      transition: background 0.5s ease, opacity 0.5s ease;
     }
     #lens-rain-canvas {
       position: fixed; inset: 0; width: 100%; height: 100%;
@@ -51,9 +60,17 @@
     #toast-box {
       transition: opacity 0.3s ease, transform 0.3s ease;
       pointer-events: none;
+      bottom: calc(92px + env(safe-area-inset-bottom));
+    }
+    #btn-show-ui {
+      bottom: calc(16px + env(safe-area-inset-bottom));
+      right: max(16px, env(safe-area-inset-right));
     }
     #joystick-zone {
-      position: fixed; left: 18px; bottom: 22px; width: 112px; height: 112px;
+      position: fixed;
+      left: max(16px, env(safe-area-inset-left));
+      bottom: calc(18px + env(safe-area-inset-bottom));
+      width: 108px; height: 108px;
       border-radius: 9999px; background: rgba(15, 23, 42, 0.45);
       border: 1px solid rgba(255, 255, 255, 0.18);
       backdrop-filter: blur(6px); z-index: 25; touch-action: none;
@@ -83,107 +100,108 @@
   <!-- Camera Lens Raindrops Overlay -->
   <canvas id="lens-rain-canvas"></canvas>
 
-  <!-- Top-Left Status HUD -->
-  <div id="hud-top-left" class="hud-element fixed top-3 left-3 z-20 flex flex-col gap-2 max-w-[78vw] sm:max-w-xs">
-    <div class="glass rounded-2xl px-3.5 py-2.5">
-      <div class="flex items-start justify-between gap-2">
-        <div>
-          <div class="flex items-center gap-1.5">
-            <span id="loc-badge" class="inline-block w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-            <h1 id="loc-title" class="text-sm sm:text-base font-bold tracking-tight text-white">청령산 운해봉 1,708m</h1>
+  <!-- Responsive Top HUD Container (모바일 세로 스택 / PC 좌우 분리로 겹침 완벽 방지) -->
+  <div id="hud-top-bar" class="fixed top-0 left-0 right-0 z-20 pointer-events-none flex flex-col gap-1.5 sm:flex-row sm:items-start sm:justify-between">
+    <!-- Top-Left Status HUD -->
+    <div id="hud-top-left" class="hud-element pointer-events-auto flex flex-col gap-2 w-full sm:w-auto sm:max-w-xs shrink-0">
+      <div class="glass rounded-2xl px-3 py-2 sm:px-3.5 sm:py-2.5">
+        <div class="flex items-center sm:items-start justify-between gap-2">
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5">
+              <span id="loc-badge" class="inline-block w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0"></span>
+              <h1 id="loc-title" class="text-xs sm:text-base font-bold tracking-tight text-white truncate">청령산 운해봉 1,708m</h1>
+            </div>
+            <p id="env-sub" class="text-[10px] sm:text-[11px] text-slate-300 mt-0.5 truncate">운해봉 실시간 동기화 중...</p>
           </div>
-          <p id="env-sub" class="text-[11px] text-slate-300 mt-0.5">운해봉 실시간 동기화 중...</p>
+          <button id="btn-audio" class="btn-ui glass rounded-xl px-2.5 py-1.5 text-[11px] sm:text-xs font-medium text-slate-200 shrink-0 whitespace-nowrap" title="자연 사운드 켜기/끄기">
+            🔇 소리
+          </button>
         </div>
-        <button id="btn-audio" class="btn-ui glass rounded-xl px-2.5 py-1.5 text-xs font-medium text-slate-200" title="자연 사운드 켜기/끄기">
-          🔇 소리
-        </button>
-      </div>
-      <div class="mt-2 flex items-center justify-between gap-2 text-[11px] text-slate-300 border-t border-white/10 pt-1.5">
-        <span id="clock-text">📡 KST 동기화 중</span>
-        <span id="alt-text">고도 1,708m</span>
-        <span id="cam-mode-text">👁️ 3인칭</span>
-        <span id="mp-count-text" class="text-emerald-300 font-medium">👥 1명</span>
+        <div class="mt-1.5 sm:mt-2 flex items-center justify-between gap-1.5 sm:gap-2 text-[10px] sm:text-[11px] text-slate-300 border-t border-white/10 pt-1.5">
+          <span id="clock-text" class="truncate">📡 KST 동기화 중</span>
+          <span id="alt-text" class="shrink-0">고도 1,708m</span>
+          <span id="cam-mode-text" class="shrink-0">👁️ 3인칭</span>
+          <span id="mp-count-text" class="text-emerald-300 font-medium shrink-0">👥 1명</span>
+        </div>
       </div>
     </div>
-  </div>
 
-  <!-- Top-Right Quick Teleport & View Controls -->
-  <div id="hud-top-right" class="hud-element fixed top-3 right-3 z-20 flex flex-col items-end gap-2">
-    <div class="glass rounded-2xl p-1.5 flex flex-wrap justify-end gap-1.5">
-      <button id="btn-go-summit" class="btn-ui btn-active rounded-xl px-2.5 py-1.5 text-xs font-semibold border border-white/10">⛰️ 운해봉 정상</button>
-      <button id="btn-go-seonjaryeong" class="btn-ui rounded-xl px-2.5 py-1.5 text-xs font-semibold border border-white/10 bg-white/5">🌾 솔바람령 1,157m</button>
-      <button id="btn-go-trail" class="btn-ui rounded-xl px-2.5 py-1.5 text-xs font-semibold border border-white/10 bg-white/5">🥾 등산로 입구</button>
-      <button id="btn-go-beach" class="btn-ui rounded-xl px-2.5 py-1.5 text-xs font-semibold border border-white/10 bg-white/5">🏖️ 여명 해변</button>
-      <button id="btn-toggle-cam" class="btn-ui rounded-xl px-2.5 py-1.5 text-xs font-semibold border border-white/10 bg-white/5">🎥 시점전환</button>
-      <button id="btn-toggle-panel" class="btn-ui rounded-xl px-2.5 py-1.5 text-xs font-semibold border border-white/10 bg-white/5">⚙️ 설정</button>
-      <button id="btn-hide-ui" class="btn-ui rounded-xl px-2.5 py-1.5 text-xs font-semibold border border-white/10 bg-white/5" title="모든 UI 숨기기 (단축키 H)">🙈 UI 끄기</button>
-    </div>
-
-    <!-- Collapsible Environment & Tent Panel -->
-    <div id="control-panel" class="glass rounded-2xl p-3 w-64 sm:w-72 flex flex-col gap-2.5 text-xs max-h-[65vh] overflow-y-auto">
-      <!-- Live Mountain Weather Sync -->
-      <div class="pb-1.5 border-b border-white/10">
-        <button id="btn-live-sync" class="btn-ui btn-active w-full rounded-xl py-2 px-2.5 font-semibold border border-sky-400/40 flex items-center justify-between">
-          <span>📡 운해봉 실시간 동기화</span>
-          <span id="live-sync-badge" class="text-[10px] px-1.5 py-0.5 rounded bg-black/25">ON</span>
-        </button>
+    <!-- Top-Right Quick Teleport & View Controls (모바일 가로 스크롤 슬림 바) -->
+    <div id="hud-top-right" class="hud-element pointer-events-none flex flex-col items-end gap-1.5 sm:gap-2 w-full sm:w-auto min-w-0">
+      <div id="quick-btn-bar" class="pointer-events-auto glass rounded-2xl p-1 sm:p-1.5 flex flex-nowrap sm:flex-wrap justify-start sm:justify-end gap-1 sm:gap-1.5 w-full sm:w-auto overflow-x-auto no-scrollbar">
+        <button id="btn-go-summit" class="btn-ui btn-active shrink-0 whitespace-nowrap rounded-xl px-2.5 py-1.5 text-[11px] sm:text-xs font-semibold border border-white/10">⛰️ 운해봉 정상</button>
+        <button id="btn-go-seonjaryeong" class="btn-ui shrink-0 whitespace-nowrap rounded-xl px-2.5 py-1.5 text-[11px] sm:text-xs font-semibold border border-white/10 bg-white/5">🌾 솔바람령 1,157m</button>
+        <button id="btn-go-beach" class="btn-ui shrink-0 whitespace-nowrap rounded-xl px-2.5 py-1.5 text-[11px] sm:text-xs font-semibold border border-white/10 bg-white/5">🏖️ 여명 해변</button>
+        <button id="btn-toggle-cam" class="btn-ui shrink-0 whitespace-nowrap rounded-xl px-2.5 py-1.5 text-[11px] sm:text-xs font-semibold border border-white/10 bg-white/5">🎥 시점전환</button>
+        <button id="btn-toggle-panel" class="btn-ui shrink-0 whitespace-nowrap rounded-xl px-2.5 py-1.5 text-[11px] sm:text-xs font-semibold border border-white/10 bg-white/5">⚙️ 설정</button>
+        <button id="btn-hide-ui" class="btn-ui shrink-0 whitespace-nowrap rounded-xl px-2.5 py-1.5 text-[11px] sm:text-xs font-semibold border border-white/10 bg-white/5" title="모든 UI 숨기기 (단축키 H)">🙈 UI 끄기</button>
       </div>
 
-      <!-- Time of Day -->
-      <div>
-        <div class="text-[11px] font-semibold text-slate-300 mb-1.5">시간대 (수동 전환)</div>
-        <div class="grid grid-cols-4 gap-1">
-          <button data-time="sunrise" class="time-btn btn-ui rounded-lg py-1.5 border border-white/10 bg-white/5">일출</button>
-          <button data-time="noon" class="time-btn btn-ui rounded-lg py-1.5 border border-white/10 bg-white/5">한낮</button>
-          <button data-time="sunset" class="time-btn btn-ui rounded-lg py-1.5 border border-white/10 bg-white/5">노을</button>
-          <button data-time="night" class="time-btn btn-ui rounded-lg py-1.5 border border-white/10 bg-white/5">별밤</button>
+      <!-- Collapsible Environment & Tent Panel -->
+      <div id="control-panel" class="pointer-events-auto glass rounded-2xl p-3 w-full max-w-[300px] sm:w-72 flex flex-col gap-2.5 text-xs max-h-[54dvh] sm:max-h-[65vh] overflow-y-auto">
+        <div>
+          <button id="btn-live-sync" class="btn-ui btn-active w-full rounded-xl py-2 px-2.5 font-semibold border border-sky-400/40 flex items-center justify-between">
+            <span>📡 운해봉 실시간 동기화</span>
+            <span id="live-sync-badge" class="text-[10px] px-1.5 py-0.5 rounded bg-black/25">ON</span>
+          </button>
         </div>
-      </div>
 
-      <!-- Weather -->
-      <div>
-        <div class="text-[11px] font-semibold text-slate-300 mb-1.5">날씨 & 대기 (수동 전환)</div>
-        <div class="grid grid-cols-4 gap-1">
-          <button data-weather="clear" class="weather-btn btn-ui rounded-lg py-1.5 border border-white/10 bg-white/5">맑음</button>
-          <button data-weather="clouds" class="weather-btn btn-ui rounded-lg py-1.5 border border-white/10 bg-white/5">운해</button>
-          <button data-weather="rain" class="weather-btn btn-ui rounded-lg py-1.5 border border-white/10 bg-white/5">소나기</button>
-          <button data-weather="snow" class="weather-btn btn-ui rounded-lg py-1.5 border border-white/10 bg-white/5">설경</button>
+        <!-- Time of Day -->
+        <div>
+          <div class="text-[11px] font-semibold text-slate-300 mb-1.5">시간대 (수동 전환)</div>
+          <div class="grid grid-cols-4 gap-1">
+            <button data-time="sunrise" class="time-btn btn-ui rounded-lg py-1.5 border border-white/10 bg-white/5">일출</button>
+            <button data-time="noon" class="time-btn btn-ui rounded-lg py-1.5 border border-white/10 bg-white/5">한낮</button>
+            <button data-time="sunset" class="time-btn btn-ui rounded-lg py-1.5 border border-white/10 bg-white/5">노을</button>
+            <button data-time="night" class="time-btn btn-ui rounded-lg py-1.5 border border-white/10 bg-white/5">별밤</button>
+          </div>
         </div>
-      </div>
 
-      <!-- Tent Style -->
-      <div>
-        <div class="text-[11px] font-semibold text-slate-300 mb-1.5">백패킹 텐트 선택</div>
-        <div class="grid grid-cols-3 gap-1">
-          <button data-tent="tunnel_green" class="tent-btn btn-ui btn-active rounded-lg py-1.5 border border-white/10 bg-white/5">🌲 터널</button>
-          <button data-tent="dome_amber" class="tent-btn btn-ui rounded-lg py-1.5 border border-white/10 bg-white/5">🟠 돔</button>
-          <button data-tent="ul_sand" class="tent-btn btn-ui rounded-lg py-1.5 border border-white/10 bg-white/5">⛺ UL</button>
+        <!-- Weather -->
+        <div>
+          <div class="text-[11px] font-semibold text-slate-300 mb-1.5">날씨 & 대기 (수동 전환)</div>
+          <div class="grid grid-cols-4 gap-1">
+            <button data-weather="clear" class="weather-btn btn-ui rounded-lg py-1.5 border border-white/10 bg-white/5">맑음</button>
+            <button data-weather="clouds" class="weather-btn btn-ui rounded-lg py-1.5 border border-white/10 bg-white/5">운해</button>
+            <button data-weather="rain" class="weather-btn btn-ui rounded-lg py-1.5 border border-white/10 bg-white/5">소나기</button>
+            <button data-weather="snow" class="weather-btn btn-ui rounded-lg py-1.5 border border-white/10 bg-white/5">설경</button>
+          </div>
         </div>
-      </div>
 
-      <!-- Tent & Camp Actions -->
-      <div class="grid grid-cols-2 gap-1.5 pt-1 border-t border-white/10">
-        <button id="btn-toggle-tent" class="btn-ui rounded-xl py-2 px-2 font-semibold border border-white/15 bg-white/10">⛺ 텐트 설치</button>
-        <button id="btn-toggle-chair" class="btn-ui rounded-xl py-2 px-2 font-semibold border border-sky-400/35 bg-sky-500/15 text-sky-200">🪑 의자 설치</button>
-        <button id="btn-enter-tent" class="btn-ui rounded-xl py-2 px-2 font-semibold border border-emerald-400/40 bg-emerald-500/20 text-emerald-200">🏕️ 텐트 들어가기</button>
-        <button id="btn-toggle-door" class="btn-ui rounded-xl py-2 px-2 font-semibold border border-amber-400/40 bg-amber-500/15 text-amber-200">🚪 텐트 문 닫기</button>
-        <button id="btn-toggle-lantern" class="btn-ui btn-active col-span-2 rounded-xl py-2 px-2 font-semibold border border-amber-300/45 bg-amber-500/20 text-amber-100">🏮 텐트 조명 ON</button>
-      </div>
+        <!-- Tent Style -->
+        <div>
+          <div class="text-[11px] font-semibold text-slate-300 mb-1.5">백패킹 텐트 선택</div>
+          <div class="grid grid-cols-3 gap-1">
+            <button data-tent="tunnel_green" class="tent-btn btn-ui btn-active rounded-lg py-1.5 border border-white/10 bg-white/5">🌲 터널</button>
+            <button data-tent="dome_amber" class="tent-btn btn-ui rounded-lg py-1.5 border border-white/10 bg-white/5">🟠 돔</button>
+            <button data-tent="ul_sand" class="tent-btn btn-ui rounded-lg py-1.5 border border-white/10 bg-white/5">⛺ UL</button>
+          </div>
+        </div>
 
-      <div class="text-[10px] text-slate-400 leading-relaxed pt-1 border-t border-white/10">
-        이동: WASD / 방향키 / 조이스틱 · 달리기: Shift<br/>
-        시점: 화면 드래그 · 줌: 마우스 휠 · 의자 클릭/터치: 앉기
+        <!-- Tent & Camp Actions -->
+        <div class="grid grid-cols-2 gap-1.5 pt-1 border-t border-white/10">
+          <button id="btn-toggle-tent" class="btn-ui rounded-xl py-2 px-2 font-semibold border border-white/15 bg-white/10">⛺ 텐트 설치</button>
+          <button id="btn-toggle-chair" class="btn-ui rounded-xl py-2 px-2 font-semibold border border-sky-400/35 bg-sky-500/15 text-sky-200">🪑 의자 설치</button>
+          <button id="btn-enter-tent" class="btn-ui rounded-xl py-2 px-2 font-semibold border border-emerald-400/40 bg-emerald-500/20 text-emerald-200">🏕️ 텐트 들어가기</button>
+          <button id="btn-toggle-door" class="btn-ui rounded-xl py-2 px-2 font-semibold border border-amber-400/40 bg-amber-500/15 text-amber-200">🚪 텐트 문 닫기</button>
+          <button id="btn-toggle-lantern" class="btn-ui btn-active col-span-2 rounded-xl py-2 px-2 font-semibold border border-amber-300/45 bg-amber-500/20 text-amber-100">🏮 텐트 조명 ON</button>
+        </div>
+
+        <div class="text-[10px] text-slate-400 leading-relaxed pt-1 border-t border-white/10">
+          이동: WASD / 방향키 / 조이스틱 · 달리기: Shift<br/>
+          시점: 화면 드래그 · 줌: 마우스 휠 · 의자 클릭/터치: 앉기
+        </div>
       </div>
     </div>
   </div>
 
   <!-- Toast Notification -->
-  <div id="toast-box" class="fixed bottom-24 left-1/2 -translate-x-1/2 z-30 glass rounded-full px-4 py-2 text-xs sm:text-sm font-medium text-white opacity-0 translate-y-2 whitespace-nowrap">
+  <div id="toast-box" class="fixed left-1/2 -translate-x-1/2 z-30 glass rounded-full px-4 py-2 text-xs sm:text-sm font-medium text-white opacity-0 translate-y-2 whitespace-nowrap max-w-[92vw] truncate">
     알림
   </div>
 
   <!-- Restore UI Floating Button (Visible only when UI is hidden) -->
-  <button id="btn-show-ui" class="fixed bottom-4 right-4 z-30 btn-ui glass rounded-full px-3.5 py-2 text-xs font-semibold text-slate-200 opacity-0 pointer-events-none transition-opacity duration-300" title="UI 다시 켜기 (단축키 H)">
+  <button id="btn-show-ui" class="fixed z-30 btn-ui glass rounded-full px-3.5 py-2 text-xs font-semibold text-slate-200 opacity-0 pointer-events-none transition-opacity duration-300" title="UI 다시 켜기 (단축키 H)">
     👁️ UI 켜기
   </button>
 
@@ -270,9 +288,14 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
   let townLightsMesh = null;
   let shelterWindowMat = null;
   let lighthouseBeam = null;
+  let lighthouseLampMat = null;
+  let lighthouseBeamUniforms = null;
+  let lighthouseGlow = null;
+  let lighthouseLight = null;
+  let lighthousePower = 0.0;
   let campfireLight = null, campfireFlames = [], campfireSparks = [], campfireSmoke = [];
   let wetSandMat = null, swashMesh = null, swashMat = null;
-  let swashLayers = [], seaSpraySprites = [], beachStringLights = [], coastalMistSprites = [], distantShips = [], tidePoolMats = [];
+  let swashLayers = [], seaSpraySprites = [], coastalMistSprites = [], distantShips = [], tidePoolMats = [];
   let beachSnowGroup = null;
   let seonjaryeongSnowGroup = null;
   let seonSilverGrassMat = null;
@@ -764,14 +787,13 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
       }
     }
 
-    // 발 높이보다 MAX_STEP_UP 이상 높은 수직 암벽/물체가 가로막고 있으면 통과 불가
-    if (blockingY > currentY + MAX_STEP_UP && blockingY > bestY + 0.35) {
-      return { walkable: false, y: bestY, onDeck };
+    if (blockingY > bestY + 0.15) {
+      return { walkable: false, y: currentY, onDeck: false };
     }
     return { walkable: true, y: bestY, onDeck };
   }
 
-  // 텐트·의자 설영용: 지형 + 바위 + 나무 데크 중 가장 높은 실제 표면 높이와 재질(데크/바위) 반환
+  // 텐트·의자·빗방울 파문 등 오브젝트 배치 시 지면/데크/바위 표면의 정확한 높이와 재질 종류 조회
   function getSurfaceHeightAt(wx, wz, maxY = Infinity) {
     const terrainY = getGroundHeight(wx, wz);
     let bestY = terrainY;
@@ -783,7 +805,7 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
       const item = walkableItems[i];
       const dx = wx - item.x;
       const dz = wz - item.z;
-      const rad = item.r + 1.1;
+      const rad = item.r + 1.2;
       if (dx * dx + dz * dz <= rad * rad) {
         candidates.push(item);
       }
@@ -791,10 +813,10 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
 
     const checkTrailInstanced = wz >= TRAIL_Z_START - 6.0 && wz <= TRAIL_Z_END + 6.0;
     if (candidates.length === 0 && !checkTrailInstanced) {
-      return { y: bestY, onDeck: false, onRock: false };
+      return { y: bestY, onDeck, onRock };
     }
 
-    const startY = Math.min(maxY + 2.5, terrainY + 24.0);
+    const startY = Number.isFinite(maxY) ? maxY + 4.0 : terrainY + 25.0;
     rayOriginVec.set(wx, startY, wz);
     surfaceRaycaster.set(rayOriginVec, rayDownVec);
     surfaceRaycaster.near = 0;
@@ -807,7 +829,7 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
         const hy = hits[h].point.y;
         if (hy <= maxY && hy > bestY) {
           bestY = hy;
-          onDeck = item.isDeck;
+          onDeck = !!item.isDeck;
           onRock = !item.isDeck;
         }
       }
@@ -830,7 +852,62 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
     return { y: bestY, onDeck, onRock };
   }
 
-  // 나무 기둥·정상석·모닥불 등 원통형 장애물 부드러운 슬라이딩 충돌 처리
+  // 텐트 외형(터널/UL 회전 직사각형 OBB, 알파인 돔 원형)에 맞춰 캐릭터가 통과하지 못하도록 바깥으로 밀어냄
+  function pushOutOfTentBounds(wx, wz, curY, origin, yaw, style, playerRad) {
+    if (!origin) return { x: wx, z: wz };
+    if (curY > origin.y + 1.85 || curY < origin.y - 1.6) return { x: wx, z: wz };
+
+    const dx = wx - origin.x;
+    const dz = wz - origin.z;
+    const cosY = Math.cos(yaw);
+    const sinY = Math.sin(yaw);
+
+    // 월드 좌표 -> 텐트 로컬 좌표
+    let lx = dx * cosY - dz * sinY;
+    let lz = dx * sinY + dz * cosY;
+    let pushed = false;
+
+    if (style === 'dome_amber') {
+      const cz = -0.05;
+      const dlx = lx;
+      const dlz = lz - cz;
+      const minR = 1.46 + playerRad;
+      const distSq = dlx * dlx + dlz * dlz;
+      if (distSq < minR * minR) {
+        const dist = Math.sqrt(distSq);
+        if (dist > 0.0001) {
+          lx = (dlx / dist) * minR;
+          lz = cz + (dlz / dist) * minR;
+        } else {
+          lx = 0;
+          lz = cz + minR;
+        }
+        pushed = true;
+      }
+    } else {
+      const halfW = (style === 'ul_sand' ? 1.24 : 1.22) + playerRad;
+      const halfD = 1.40 + playerRad;
+      if (Math.abs(lx) < halfW && Math.abs(lz) < halfD) {
+        const penX = halfW - Math.abs(lx);
+        const penZ = halfD - Math.abs(lz);
+        if (penX < penZ) {
+          lx = (lx >= 0 ? 1 : -1) * halfW;
+        } else {
+          lz = (lz >= 0 ? 1 : -1) * halfD;
+        }
+        pushed = true;
+      }
+    }
+
+    if (!pushed) return { x: wx, z: wz };
+    // 텐트 로컬 좌표 -> 월드 좌표 복원
+    return {
+      x: origin.x + lx * cosY + lz * sinY,
+      z: origin.z - lx * sinY + lz * cosY
+    };
+  }
+
+  // 나무 기둥·정상석·모닥불·텐트 등 장애물 부드러운 슬라이딩 충돌 처리
   function applyObstaclePush(wx, wz, curY) {
     let x = wx, z = wz;
     const playerRad = 0.32;
@@ -847,6 +924,25 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
         z = obs.z + (dz / dist) * minD;
       }
     }
+
+    // 내 텐트 충돌 판정 (텐트 내부 관람 중이 아닐 때)
+    if (state.tentPitched && tentGroup && !state.insideTent) {
+      const res = pushOutOfTentBounds(x, z, curY, tentOrigin, tentYaw, state.tentStyle, playerRad);
+      x = res.x;
+      z = res.z;
+    }
+
+    // 멀티플레이 다른 접속자의 텐트 충돌 판정
+    if (remotePlayers && remotePlayers.size > 0) {
+      remotePlayers.forEach((rp) => {
+        if (rp && rp.tentGroup) {
+          const res = pushOutOfTentBounds(x, z, curY, rp.tentGroup.position, rp.tentGroup.rotation.y, rp.tentStyle, playerRad);
+          x = res.x;
+          z = res.z;
+        }
+      });
+    }
+
     return { x, z };
   }
 
@@ -3662,12 +3758,24 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
     lhTower.position.y = 5.75;
     lhTower.castShadow = true;
     lhG.add(lhTower);
-    const lhLamp = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.05, 1.05, 1.6, 12),
-      new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xfef08a, emissiveIntensity: 1.6 })
+
+    // 등롱(Lantern Room) 반투명 유리 외벽 + 내부 프레넬 발광 코어
+    const lhGlass = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.06, 1.06, 1.65, 16, 1, true),
+      new THREE.MeshStandardMaterial({
+        color: 0xdbeafe, roughness: 0.14, metalness: 0.25, transparent: true, opacity: 0.42
+      })
     );
+    lhGlass.position.y = 12.2;
+    lhG.add(lhGlass);
+
+    lighthouseLampMat = new THREE.MeshStandardMaterial({
+      color: 0x94a3b8, emissive: 0xffe8a3, emissiveIntensity: 0.0, roughness: 0.25
+    });
+    const lhLamp = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 1.15, 14), lighthouseLampMat);
     lhLamp.position.y = 12.2;
     lhG.add(lhLamp);
+
     const lhCap = new THREE.Mesh(
       new THREE.ConeGeometry(1.35, 1.4, 12),
       new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.55 })
@@ -3675,18 +3783,75 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
     lhCap.position.y = 13.7;
     lhG.add(lhCap);
 
+    // 등대 램프 주변 소프트 글로우 & 로컬 점광원 (작동 시간대에만 점등)
+    lighthouseGlow = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: texSoftGlow, color: 0xfff0b8, transparent: true, opacity: 0.0,
+      blending: THREE.AdditiveBlending, depthWrite: false
+    }));
+    lighthouseGlow.position.y = 12.2;
+    lighthouseGlow.scale.set(10.0, 10.0, 1);
+    lhG.add(lighthouseGlow);
+
+    lighthouseLight = new THREE.PointLight(0xffe699, 0.0, 48, 1.6);
+    lighthouseLight.position.y = 12.2;
+    lhG.add(lighthouseLight);
+
+    // 볼류메트릭 셰이더 기반 양방향 회전 등대 광선 (가장자리 프레넬 페이드 + 거리 감쇠로 칼단면 제거)
     lighthouseBeam = new THREE.Group();
     lighthouseBeam.position.y = 12.2;
-    const beamCone = new THREE.Mesh(
-      new THREE.ConeGeometry(8.5, 72, 16, 1, true),
-      new THREE.MeshBasicMaterial({
-        color: 0xfef08a, transparent: true, opacity: 0.14, side: THREE.DoubleSide,
-        blending: THREE.AdditiveBlending, depthWrite: false
-      })
-    );
-    beamCone.rotation.z = Math.PI / 2;
-    beamCone.position.x = 36;
-    lighthouseBeam.add(beamCone);
+    lighthouseBeamUniforms = {
+      uColor: { value: new THREE.Color(0xfff1be) },
+      uIntensity: { value: 0.0 }
+    };
+    const beamMat = new THREE.ShaderMaterial({
+      uniforms: lighthouseBeamUniforms,
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.DoubleSide,
+      vertexShader: `
+        varying vec2 vUv;
+        varying vec3 vNormalW;
+        varying vec3 vWorldPos;
+        void main() {
+          vUv = uv;
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldPos = wp.xyz;
+          vNormalW = normalize(mat3(modelMatrix) * normal);
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uColor;
+        uniform float uIntensity;
+        varying vec2 vUv;
+        varying vec3 vNormalW;
+        varying vec3 vWorldPos;
+        void main() {
+          if (uIntensity <= 0.002) discard;
+          // vUv.y: 1.0 = 등대 렌즈 중심, 0.0 = 먼 바다 끝단 (끝단이 자연스럽게 0으로 소멸)
+          float nearStart = smoothstep(1.0, 0.94, vUv.y);
+          float axialFade = pow(clamp(vUv.y, 0.0, 1.0), 2.15) * nearStart;
+          // 시선 방향과 원뿔 법선의 내적으로 외곽선 경계를 완전히 녹여 공기 중 산란광 구현
+          vec3 V = normalize(cameraPosition - vWorldPos);
+          float edgeSoft = pow(abs(dot(normalize(vNormalW), V)), 1.85);
+          // 중심 코어가 더 밝고 외곽으로 갈수록 은은하게 퍼지는 2중 감쇠
+          float core = pow(edgeSoft, 2.2) * 0.42 + edgeSoft * 0.24;
+          float alpha = axialFade * core * uIntensity;
+          vec3 col = mix(uColor, vec3(1.0, 0.99, 0.94), pow(vUv.y, 3.0) * 0.45);
+          gl_FragColor = vec4(col, alpha);
+        }
+      `
+    });
+    const beamGeo = new THREE.ConeGeometry(14.5, 135, 32, 1, true);
+    // 실제 해안 등대 프레넬 렌즈처럼 180도 대칭 양방향 광선 배치
+    [1, -1].forEach((dir) => {
+      const cone = new THREE.Mesh(beamGeo, beamMat);
+      cone.rotation.z = dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+      cone.position.x = dir * 67.5;
+      lighthouseBeam.add(cone);
+    });
+    lighthouseBeam.visible = false;
     lhG.add(lighthouseBeam);
     lhG.position.set(pierX, OCEAN_LEVEL + 3.05, pierZ + 20.5);
     scene.add(lhG);
@@ -3818,52 +3983,8 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
     emberBed.position.set(cfX, cfY + 0.06, cfZ);
     scene.add(emberBed);
 
-    // ④ 해변 감성 스트링 라이트(알전구), 우드 캠핑 테이블·주전자 & 원투 낚싯대 거치대
-    beachStringLights = [];
+    // ④ 우드 캠핑 테이블·주전자 & 원투 낚싯대 거치대
     const poleWoodMat = new THREE.MeshStandardMaterial({ color: 0x5c4330, map: texBark, roughness: 0.9 });
-    const slP1 = new THREE.Vector3(cfX - 5.2, getBeachHeight(cfX - 5.2, cfZ - 4.4), cfZ - 4.4);
-    const slP2 = new THREE.Vector3(cfX + 5.0, getBeachHeight(cfX + 5.0, cfZ - 3.8), cfZ - 3.8);
-    [slP1, slP2].forEach(pt => {
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.065, 2.75, 7), poleWoodMat);
-      pole.position.set(pt.x, pt.y + 1.32, pt.z);
-      pole.castShadow = true;
-      scene.add(pole);
-    });
-    const wirePts = [];
-    const bulbCount = 13;
-    for (let i = 0; i <= 24; i++) {
-      const u = i / 24;
-      const wx = slP1.x + (slP2.x - slP1.x) * u;
-      const wz = slP1.z + (slP2.z - slP1.z) * u;
-      const sag = Math.sin(u * Math.PI) * 0.62;
-      const wy = (slP1.y + 2.58) * (1 - u) + (slP2.y + 2.58) * u - sag;
-      wirePts.push(new THREE.Vector3(wx, wy, wz));
-    }
-    scene.add(new THREE.Line(
-      new THREE.BufferGeometry().setFromPoints(wirePts),
-      new THREE.LineBasicMaterial({ color: 0x1e293b })
-    ));
-    for (let bi = 1; bi <= bulbCount; bi++) {
-      const u = bi / (bulbCount + 1);
-      const wx = slP1.x + (slP2.x - slP1.x) * u;
-      const wz = slP1.z + (slP2.z - slP1.z) * u;
-      const sag = Math.sin(u * Math.PI) * 0.62;
-      const wy = (slP1.y + 2.58) * (1 - u) + (slP2.y + 2.58) * u - sag - 0.06;
-      const bMat = new THREE.MeshStandardMaterial({
-        color: 0xfff7d6, emissive: 0xffa938, emissiveIntensity: 0.2, roughness: 0.2
-      });
-      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.048, 8, 8), bMat);
-      bulb.position.set(wx, wy, wz);
-      scene.add(bulb);
-      const bGlow = new THREE.Sprite(new THREE.SpriteMaterial({
-        map: texSoftGlow, color: 0xffc66d, transparent: true, opacity: 0.0,
-        blending: THREE.AdditiveBlending, depthWrite: false
-      }));
-      bGlow.position.set(wx, wy, wz);
-      bGlow.scale.set(0.75, 0.75, 1);
-      scene.add(bGlow);
-      beachStringLights.push({ mat: bMat, glow: bGlow, phase: bi * 0.7 });
-    }
 
     // 모닥불 옆 우드 캠핑 테이블 + 캠핑 주전자
     const btX = cfX + 2.15, btZ = cfZ - 1.25;
@@ -5106,150 +5227,417 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
   // =========================================================================
   function buildPlayerCharacter() {
     playerGroup = new THREE.Group();
-    const jacketMat = new THREE.MeshStandardMaterial({ color: 0xc84522, map: texRipstop, normalMap: texRipstopNormal, normalScale: new THREE.Vector2(0.45, 0.45), roughness: 0.64 });
-    const jacketDarkMat = new THREE.MeshStandardMaterial({ color: 0x262c36, map: texRipstop, roughness: 0.72 });
-    const pantsMat = new THREE.MeshStandardMaterial({ color: 0x242a34, map: texRipstop, roughness: 0.84 });
-    const bootMat = new THREE.MeshStandardMaterial({ color: 0x4b3626, roughness: 0.86 });
-    const soleMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.95 });
-    const skinMat = new THREE.MeshStandardMaterial({ color: 0xe2b898, roughness: 0.62 });
-    const beanieMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.92 });
-    const packMat = new THREE.MeshStandardMaterial({ color: 0x2e4c44, map: texRipstop, normalMap: texRipstopNormal, normalScale: new THREE.Vector2(0.5, 0.5), roughness: 0.74 });
-    const padMat = new THREE.MeshStandardMaterial({ color: 0xd9a116, roughness: 0.84 });
-    const poleMat = new THREE.MeshStandardMaterial({ color: 0xd4d4d8, metalness: 0.8, roughness: 0.28 });
+
+    // 자연스럽고 세련된 고프코어(Gorpcore) 백패커 팔레트
+    const shellMainMat = new THREE.MeshStandardMaterial({
+      color: 0x9aa89e, map: texRipstop, normalMap: texRipstopNormal,
+      normalScale: new THREE.Vector2(0.45, 0.45), roughness: 0.56, metalness: 0.05
+    });
+    const shellDarkMat = new THREE.MeshStandardMaterial({
+      color: 0x262b33, map: texRipstop, normalMap: texRipstopNormal,
+      normalScale: new THREE.Vector2(0.45, 0.45), roughness: 0.60, metalness: 0.06
+    });
+    const neonLimeMat = new THREE.MeshStandardMaterial({
+      color: 0xbef264, emissive: 0x84cc16, emissiveIntensity: 0.14, roughness: 0.48
+    });
+    const pantsMat = new THREE.MeshStandardMaterial({
+      color: 0x333942, map: texRipstop, roughness: 0.80
+    });
+    const pantsPocketMat = new THREE.MeshStandardMaterial({
+      color: 0x282d36, map: texRipstop, roughness: 0.84
+    });
+    const shoeUpperMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.68 });
+    const shoeAccentMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.76 });
+    const soleMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.90 });
+    const skinMat = new THREE.MeshStandardMaterial({ color: 0xf2ccb0, roughness: 0.68 });
+    const cheekMat = new THREE.MeshStandardMaterial({ color: 0xe9a396, roughness: 0.80 });
+    const lipMat = new THREE.MeshStandardMaterial({ color: 0x9a6255, roughness: 0.72 });
+    const hairMat = new THREE.MeshStandardMaterial({ color: 0x23201e, roughness: 0.86 });
+    const capMat = new THREE.MeshStandardMaterial({
+      color: 0x1b1e24, map: texRipstop, roughness: 0.64, side: THREE.DoubleSide
+    });
+    const silverMat = new THREE.MeshStandardMaterial({ color: 0xdbe2ea, metalness: 0.85, roughness: 0.22 });
+    const headphonePadMat = new THREE.MeshStandardMaterial({ color: 0x1f242d, roughness: 0.78 });
+    const visorLensMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8, emissive: 0x0ea5e9, emissiveIntensity: 0.18,
+      metalness: 0.90, roughness: 0.14
+    });
+    const eyeMat = new THREE.MeshStandardMaterial({ color: 0x181618, roughness: 0.20 });
+    const eyeShineMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const xpacMat = new THREE.MeshStandardMaterial({
+      color: 0xeef2f6, map: texRipstop, normalMap: texRipstopNormal,
+      normalScale: new THREE.Vector2(0.55, 0.55), roughness: 0.50, metalness: 0.05
+    });
+    const webbingMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.84 });
+    const yellowPadMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.84 });
+    const nalgeneMat = new THREE.MeshStandardMaterial({
+      color: 0x5eead4, roughness: 0.24, metalness: 0.06, transparent: true, opacity: 0.82
+    });
+    const titaniumMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, metalness: 0.84, roughness: 0.24 });
 
     const bodyPivot = new THREE.Group();
     playerGroup.add(bodyPivot);
 
-    // Soft character contact shadow on ground
+    // 바닥 접지 소프트 그림자
     const charShadow = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.95, 0.95),
+      new THREE.PlaneGeometry(0.96, 0.96),
       new THREE.MeshBasicMaterial({ map: texSoftGlow, color: 0x000000, transparent: true, opacity: 0.34, depthWrite: false })
     );
     charShadow.rotation.x = -Math.PI / 2;
     charShadow.position.y = 0.015;
     playerGroup.add(charShadow);
 
-    // Legs with articulated Knee Joint (thigh -> kneePivot -> shin & hiking boot)
+    // 골반 이음새 (걷거나 앉을 때 허리-다리 틈새가 생기지 않도록 부드럽게 연결)
+    const pelvis = new THREE.Mesh(new THREE.SphereGeometry(0.175, 16, 12), pantsMat);
+    pelvis.scale.set(1.12, 0.62, 0.86);
+    pelvis.position.set(0, 0.56, 0);
+    bodyPivot.add(pelvis);
+
+    // 다리 (자연스러운 3.8등신 비율 · 테이퍼드 고프코어 카고팬츠 · 둥근 트레일 러닝화)
     const makeLeg = (sx) => {
       const legG = new THREE.Group();
-      legG.position.set(sx, 0.84, 0);
-      const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.078, 0.40, 12), pantsMat);
-      thigh.position.y = -0.20;
+      legG.position.set(sx, 0.56, 0);
+
+      const hipCap = new THREE.Mesh(new THREE.SphereGeometry(0.095, 12, 10), pantsMat);
+      const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.094, 0.098, 0.24, 14), pantsMat);
+      thigh.position.y = -0.12;
       thigh.castShadow = true;
-      legG.add(thigh);
+
+      // 밀착형 사이드 카고 포켓 (각지게 튀어나오지 않도록 슬림하게 마감)
+      const cargoPocket = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.11, 0.095), pantsPocketMat);
+      cargoPocket.position.set(sx < 0 ? -0.092 : 0.092, -0.13, 0.008);
+      const pocketTab = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.018, 0.014), neonLimeMat);
+      pocketTab.position.set(sx < 0 ? -0.106 : 0.106, -0.092, 0.008);
+      legG.add(hipCap, thigh, cargoPocket, pocketTab);
 
       const kneePivot = new THREE.Group();
-      kneePivot.position.set(0, -0.40, 0);
-      const knee = new THREE.Mesh(new THREE.SphereGeometry(0.080, 10, 8), jacketDarkMat);
-      knee.position.set(0, 0, 0.012);
-      const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.074, 0.064, 0.34, 12), pantsMat);
-      shin.position.y = -0.17;
+      kneePivot.position.set(0, -0.24, 0);
+      const knee = new THREE.Mesh(new THREE.SphereGeometry(0.092, 12, 10), pantsMat);
+      knee.position.set(0, 0, 0.008);
+      const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.094, 0.074, 0.22, 14), pantsMat);
+      shin.position.y = -0.11;
       shin.castShadow = true;
-      const bootUpper = new THREE.Mesh(new THREE.BoxGeometry(0.132, 0.115, 0.255), bootMat);
-      bootUpper.position.set(0, -0.355, 0.045);
-      bootUpper.castShadow = true;
-      const bootSole = new THREE.Mesh(new THREE.BoxGeometry(0.140, 0.036, 0.275), soleMat);
-      bootSole.position.set(0, -0.418, 0.048);
-      kneePivot.add(knee, shin, bootUpper, bootSole);
+      const hemCinch = new THREE.Mesh(new THREE.TorusGeometry(0.071, 0.009, 6, 14), webbingMat);
+      hemCinch.rotation.x = Math.PI / 2;
+      hemCinch.position.y = -0.202;
+
+      const anklePivot = new THREE.Group();
+      anklePivot.position.set(0, -0.22, 0);
+      // 둥글고 자연스러운 트레일 러닝화 실루엣
+      const shoeBody = new THREE.Mesh(new THREE.SphereGeometry(0.072, 14, 10), shoeUpperMat);
+      shoeBody.scale.set(0.95, 0.68, 1.62);
+      shoeBody.position.set(0, -0.044, 0.042);
+      shoeBody.castShadow = true;
+      const shoeCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.064, 0.045, 12), shoeAccentMat);
+      shoeCollar.position.set(0, -0.012, -0.012);
+      const shoeToeCap = new THREE.Mesh(new THREE.SphereGeometry(0.058, 10, 8), shoeAccentMat);
+      shoeToeCap.scale.set(1.0, 0.60, 0.92);
+      shoeToeCap.position.set(0, -0.052, 0.128);
+      const quickLace = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.012, 0.078), neonLimeMat);
+      quickLace.position.set(0, -0.002, 0.062);
+      quickLace.rotation.x = 0.28;
+      const sole = new THREE.Mesh(new THREE.CylinderGeometry(0.074, 0.078, 0.036, 14), soleMat);
+      sole.scale.set(0.98, 1.0, 1.68);
+      sole.position.set(0, -0.082, 0.044);
+      const soleLine = new THREE.Mesh(new THREE.BoxGeometry(0.144, 0.010, 0.085), neonLimeMat);
+      soleLine.position.set(0, -0.070, -0.015);
+      anklePivot.add(shoeBody, shoeCollar, shoeToeCap, quickLace, sole, soleLine);
+
+      kneePivot.add(knee, shin, hemCinch, anklePivot);
       legG.add(kneePivot);
 
       bodyPivot.add(legG);
-      return { hip: legG, knee: kneePivot };
+      return { hip: legG, knee: kneePivot, ankle: anklePivot };
     };
-    const leftLegRig = makeLeg(-0.13);
-    const rightLegRig = makeLeg(0.13);
+    const leftLegRig = makeLeg(-0.112);
+    const rightLegRig = makeLeg(0.112);
 
-    // Upper Body Pivot at Hip Level (y = 0.84) for natural chair reclining
+    // 상체 피벗 (골반 높이 y = 0.56)
     const upperBodyPivot = new THREE.Group();
-    upperBodyPivot.position.set(0, 0.84, 0);
+    upperBodyPivot.position.set(0, 0.56, 0);
     bodyPivot.add(upperBodyPivot);
 
-    // Torso (Gore-Tex Hardshell Jacket with shoulder panels, storm collar & folded hood)
-    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.195, 0.165, 0.56, 14), jacketMat);
+    // 자연스러운 핏의 컬러블록 테크 쉘 바람막이 (허리-가슴-어깨로 부드럽게 이어짐)
+    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.172, 0.194, 0.43, 20), shellMainMat);
     torso.scale.set(1.08, 1.0, 0.86);
-    torso.position.y = 0.28;
+    torso.position.y = 0.215;
     torso.castShadow = true;
     upperBodyPivot.add(torso);
 
-    const shoulderYoke = new THREE.Mesh(new THREE.CylinderGeometry(0.205, 0.200, 0.12, 14), jacketDarkMat);
-    shoulderYoke.scale.set(1.08, 1.0, 0.88);
-    shoulderYoke.position.y = 0.51;
-    upperBodyPivot.add(shoulderYoke);
+    const shoulderSlope = new THREE.Mesh(new THREE.SphereGeometry(0.184, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.5), shellDarkMat);
+    shoulderSlope.scale.set(1.08, 0.46, 0.87);
+    shoulderSlope.position.y = 0.39;
+    shoulderSlope.castShadow = true;
+    upperBodyPivot.add(shoulderSlope);
 
-    const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.098, 0.115, 0.10, 12), jacketMat);
-    collar.position.y = 0.60;
-    upperBodyPivot.add(collar);
+    const upperYoke = new THREE.Mesh(new THREE.CylinderGeometry(0.178, 0.186, 0.135, 20), shellDarkMat);
+    upperYoke.scale.set(1.08, 1.0, 0.87);
+    upperYoke.position.y = 0.352;
+    upperYoke.castShadow = true;
+    upperBodyPivot.add(upperYoke);
 
-    const foldedHood = new THREE.Mesh(new THREE.SphereGeometry(0.115, 10, 8), jacketMat);
-    foldedHood.scale.set(1.15, 0.62, 0.85);
-    foldedHood.position.set(0, 0.60, -0.10);
-    upperBodyPivot.add(foldedHood);
+    // 방수 중앙 지퍼 & 네온 라임 포인트
+    const centerZip = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.41, 0.010), webbingMat);
+    centerZip.position.set(0, 0.215, 0.165);
+    const zipPull = new THREE.Mesh(new THREE.BoxGeometry(0.010, 0.030, 0.010), neonLimeMat);
+    zipPull.position.set(0, 0.382, 0.172);
+    const chestZipL = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.095, 0.010), webbingMat);
+    chestZipL.position.set(0.096, 0.275, 0.150);
+    chestZipL.rotation.z = -0.14;
+    const logoPatch = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.018, 0.008), neonLimeMat);
+    logoPatch.position.set(-0.090, 0.315, 0.152);
+    logoPatch.rotation.y = -0.32;
+    upperBodyPivot.add(centerZip, zipPull, chestZipL, logoPatch);
 
-    // Arms with articulated Elbow Joint (shoulder -> upperArm -> elbowPivot -> forearm & glove)
+    // 밑단 파이핑 & 하이넥 칼라
+    const jacketHem = new THREE.Mesh(new THREE.TorusGeometry(0.194, 0.013, 8, 22), shellDarkMat);
+    jacketHem.rotation.x = Math.PI / 2;
+    jacketHem.scale.set(1.08, 0.87, 1.0);
+    jacketHem.position.y = 0.008;
+    const highCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.104, 0.122, 0.085, 16), shellDarkMat);
+    highCollar.position.set(0, 0.445, 0);
+    upperBodyPivot.add(jacketHem, highCollar);
+
+    // 바람에 살짝 흔들리는 재킷 드로우코드 스트랩
+    const scarfTail = new THREE.Group();
+    scarfTail.position.set(-0.062, 0.42, 0.135);
+    const cord1 = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.095, 6), neonLimeMat);
+    cord1.position.set(0, -0.048, 0);
+    const cordTip = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.018, 6), webbingMat);
+    cordTip.position.set(0, -0.098, 0);
+    scarfTail.add(cord1, cordTip);
+    upperBodyPivot.add(scarfTail);
+
+    // 목에 자연스럽게 걸친 실버 무선 오버이어 헤드폰
+    const headphoneG = new THREE.Group();
+    headphoneG.position.set(0, 0.435, 0.020);
+    headphoneG.rotation.x = 0.30;
+    const hpBand = new THREE.Mesh(new THREE.TorusGeometry(0.132, 0.012, 8, 22, Math.PI * 1.25), silverMat);
+    hpBand.rotation.x = Math.PI / 2;
+    hpBand.rotation.z = Math.PI * 0.875;
+    headphoneG.add(hpBand);
+    [-0.122, 0.122].forEach(hx => {
+      const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.040, 0.032, 14), silverMat);
+      cup.rotation.z = Math.PI / 2;
+      cup.rotation.y = hx < 0 ? 0.35 : -0.35;
+      cup.position.set(hx, -0.01, 0.072);
+      const pad = new THREE.Mesh(new THREE.TorusGeometry(0.036, 0.012, 8, 14), headphonePadMat);
+      pad.rotation.y = Math.PI / 2 + (hx < 0 ? 0.35 : -0.35);
+      pad.position.set(hx * 0.90, -0.01, 0.068);
+      headphoneG.add(cup, pad);
+    });
+    upperBodyPivot.add(headphoneG);
+
+    // 팔 (부드러운 어깨·팔꿈치 곡선 + 왼손목 스포츠 워치)
     const makeArm = (sx) => {
       const armG = new THREE.Group();
-      armG.position.set(sx, 0.51, 0);
-      const shoulder = new THREE.Mesh(new THREE.SphereGeometry(0.074, 10, 8), jacketDarkMat);
-      const upperArm = new THREE.Mesh(new THREE.CylinderGeometry(0.066, 0.058, 0.26, 10), jacketMat);
-      upperArm.position.y = -0.13;
+      armG.position.set(sx, 0.385, 0);
+      const shoulder = new THREE.Mesh(new THREE.SphereGeometry(0.074, 12, 10), shellDarkMat);
+      const upperArm = new THREE.Mesh(new THREE.CylinderGeometry(0.070, 0.064, 0.21, 12), shellDarkMat);
+      upperArm.position.y = -0.105;
       upperArm.castShadow = true;
       armG.add(shoulder, upperArm);
 
       const elbowPivot = new THREE.Group();
-      elbowPivot.position.set(0, -0.25, 0);
-      const elbow = new THREE.Mesh(new THREE.SphereGeometry(0.056, 8, 8), jacketMat);
-      const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.048, 0.24, 10), jacketMat);
-      forearm.position.y = -0.12;
+      elbowPivot.position.set(0, -0.205, 0);
+      const elbow = new THREE.Mesh(new THREE.SphereGeometry(0.062, 10, 8), shellMainMat);
+      const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.064, 0.052, 0.18, 12), shellMainMat);
+      forearm.position.y = -0.09;
       forearm.castShadow = true;
-      const glove = new THREE.Mesh(new THREE.SphereGeometry(0.050, 8, 8), jacketDarkMat);
-      glove.position.y = -0.25;
-      elbowPivot.add(elbow, forearm, glove);
-      armG.add(elbowPivot);
+      const sleeveCuff = new THREE.Mesh(new THREE.TorusGeometry(0.050, 0.009, 6, 12), webbingMat);
+      sleeveCuff.rotation.x = Math.PI / 2;
+      sleeveCuff.position.y = -0.172;
+      const hand = new THREE.Mesh(new THREE.SphereGeometry(0.044, 10, 8), skinMat);
+      hand.scale.set(0.92, 1.08, 0.85);
+      hand.position.y = -0.205;
+      elbowPivot.add(elbow, forearm, sleeveCuff, hand);
 
+      if (sx < 0) {
+        const watchBand = new THREE.Mesh(new THREE.TorusGeometry(0.046, 0.008, 6, 12), webbingMat);
+        watchBand.rotation.x = Math.PI / 2;
+        watchBand.position.y = -0.182;
+        const watchFace = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.010, 10), neonLimeMat);
+        watchFace.rotation.z = Math.PI / 2;
+        watchFace.position.set(-0.048, -0.182, 0.008);
+        elbowPivot.add(watchBand, watchFace);
+      }
+
+      armG.add(elbowPivot);
       upperBodyPivot.add(armG);
       return { shoulder: armG, elbow: elbowPivot };
     };
-    const leftArmRig = makeArm(-0.245);
-    const rightArmRig = makeArm(0.245);
+    const leftArmRig = makeArm(-0.228);
+    const rightArmRig = makeArm(0.228);
 
-    // Head Pivot at Neck Level so head stays level when reclining back in the chair
+    // 머리 피벗 (깔끔하고 자연스러운 얼굴 · 수염/턱 겹침 완전 제거 · 5패널 캠프캡 · 스포츠 선글라스)
     const headPivot = new THREE.Group();
-    headPivot.position.set(0, 0.62, 0);
+    headPivot.position.set(0, 0.465, 0);
     upperBodyPivot.add(headPivot);
 
-    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.064, 0.08, 10), skinMat);
-    neck.position.y = 0.0;
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.064, 0.08, 12), skinMat);
+    neck.position.y = 0.015;
     headPivot.add(neck);
 
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.132, 16, 14), skinMat);
-    head.scale.set(0.95, 1.04, 0.98);
-    head.position.y = 0.10;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.184, 24, 22), skinMat);
+    head.scale.set(0.98, 1.03, 0.96);
+    head.position.y = 0.185;
     head.castShadow = true;
     headPivot.add(head);
 
-    const beanie = new THREE.Mesh(new THREE.SphereGeometry(0.140, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.58), beanieMat);
-    beanie.position.y = 0.12;
-    const beanieCuff = new THREE.Mesh(new THREE.TorusGeometry(0.132, 0.018, 6, 18), beanieMat);
-    beanieCuff.rotation.x = Math.PI / 2;
-    beanieCuff.position.y = 0.135;
-    headPivot.add(beanie, beanieCuff);
+    // 귀 & 왼쪽 실버 링 피어싱
+    [-0.178, 0.178].forEach(ex => {
+      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.032, 10, 8), skinMat);
+      ear.scale.set(0.60, 1.05, 0.80);
+      ear.position.set(ex, 0.178, -0.005);
+      headPivot.add(ear);
+    });
+    const piercing = new THREE.Mesh(new THREE.TorusGeometry(0.012, 0.0032, 6, 12), silverMat);
+    piercing.rotation.y = Math.PI / 2;
+    piercing.position.set(-0.184, 0.150, 0.004);
+    headPivot.add(piercing);
 
-    // 야간 등산로 전용 이마 헤드랜턴 하우징 & 스포트라이트
-    const hlCase = new THREE.Mesh(
-      new THREE.BoxGeometry(0.064, 0.036, 0.032),
-      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5, metalness: 0.4 })
+    // 작고 자연스러운 콧대
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.015, 8, 8), skinMat);
+    nose.scale.set(0.85, 0.85, 1.15);
+    nose.position.set(0, 0.162, 0.176);
+    headPivot.add(nose);
+
+    // 맑고 자연스러운 눈동자 (깜빡임 애니메이션 연동)
+    const makeEye = (ex) => {
+      const eg = new THREE.Group();
+      eg.position.set(ex, 0.194, 0.167);
+      const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.0185, 12, 10), eyeMat);
+      pupil.scale.set(0.95, 1.08, 0.58);
+      const shine = new THREE.Mesh(new THREE.SphereGeometry(0.0058, 6, 6), eyeShineMat);
+      shine.position.set(0.0055, 0.0065, 0.0105);
+      eg.add(pupil, shine);
+      headPivot.add(eg);
+      return eg;
+    };
+    const eyeL = makeEye(-0.056);
+    const eyeR = makeEye(0.056);
+
+    // 부드러운 곡선 눈썹
+    [-0.058, 0.058].forEach(bx => {
+      const brow = new THREE.Mesh(new THREE.BoxGeometry(0.040, 0.009, 0.008), hairMat);
+      brow.position.set(bx, 0.232, 0.168);
+      brow.rotation.z = bx < 0 ? 0.07 : -0.07;
+      headPivot.add(brow);
+    });
+
+    // 은은하고 자연스러운 미소 (수염처럼 보이지 않도록 부드러운 입술 톤 적용)
+    const smile = new THREE.Mesh(
+      new THREE.TorusGeometry(0.018, 0.0036, 6, 12, Math.PI * 0.72),
+      lipMat
     );
-    hlCase.position.set(0, 0.15, 0.138);
+    smile.rotation.z = Math.PI * 1.14;
+    smile.position.set(0, 0.126, 0.172);
+    headPivot.add(smile);
+
+    // 은은한 볼 홍조
+    [-0.095, 0.095].forEach(cx => {
+      const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.024, 10, 8), cheekMat);
+      cheek.scale.set(1.15, 0.58, 0.35);
+      cheek.position.set(cx, 0.156, 0.154);
+      headPivot.add(cheek);
+    });
+
+    // 뒤통수 & 귀 뒤쪽 머리카락만 덮도록 각도(phiStart=0.88π, phiLength=1.24π) 정밀 제한 -> 앞얼굴·턱 겹침 완전 차단
+    const backHair = new THREE.Mesh(
+      new THREE.SphereGeometry(0.192, 20, 14, Math.PI * 0.88, Math.PI * 1.24, Math.PI * 0.22, Math.PI * 0.56),
+      hairMat
+    );
+    backHair.scale.set(1.00, 1.02, 0.99);
+    backHair.position.set(0, 0.185, -0.004);
+    headPivot.add(backHair);
+
+    // 뒷목 자연스러운 레이어드 헤어 (뒤쪽 -Z에만 배치)
+    for (let hi = -2; hi <= 2; hi++) {
+      const lock = new THREE.Mesh(new THREE.SphereGeometry(0.036, 8, 8), hairMat);
+      lock.scale.set(0.95, 1.65, 0.65);
+      lock.position.set(hi * 0.046, 0.088, -0.156 + Math.abs(hi) * 0.014);
+      lock.rotation.x = 0.25;
+      lock.rotation.z = hi * -0.12;
+      headPivot.add(lock);
+    }
+
+    // 귀 앞쪽으로 살짝 내려오는 자연스러운 옆머리
+    [-0.166, 0.166].forEach(sx => {
+      const sideLock = new THREE.Mesh(new THREE.SphereGeometry(0.026, 8, 8), hairMat);
+      sideLock.scale.set(0.65, 1.85, 0.85);
+      sideLock.position.set(sx, 0.205, 0.042);
+      sideLock.rotation.z = sx < 0 ? 0.10 : -0.10;
+      headPivot.add(sideLock);
+    });
+
+    // 캠프캡 챙 아래로 자연스럽게 흐르는 앞머리
+    [-0.088, -0.036, 0.024, 0.078].forEach((fx, idx) => {
+      const bang = new THREE.Mesh(new THREE.SphereGeometry(0.028, 8, 8), hairMat);
+      bang.scale.set(0.95, 1.45, 0.58);
+      bang.position.set(fx, 0.268, 0.146 - Math.abs(fx) * 0.22);
+      bang.rotation.x = -0.22;
+      bang.rotation.z = (idx - 1.5) * 0.16;
+      headPivot.add(bang);
+    });
+
+    // 블랙 나일론 5패널 캠프캡 (자연스러운 핏) + 챙 위 미러 스포츠 선글라스
+    const capGroup = new THREE.Group();
+    capGroup.position.set(0, 0.242, -0.006);
+    capGroup.rotation.x = -0.14;
+
+    const capDome = new THREE.Mesh(
+      new THREE.SphereGeometry(0.194, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.50),
+      capMat
+    );
+    capDome.scale.set(1.01, 0.90, 1.00);
+    capDome.castShadow = true;
+    const capBrim = new THREE.Mesh(new THREE.CylinderGeometry(0.186, 0.195, 0.014, 22, 1, false, -0.92, 1.84), capMat);
+    capBrim.scale.set(1.00, 1.0, 1.44);
+    capBrim.position.set(0, 0.004, 0.074);
+    capBrim.rotation.x = 0.08;
+    capBrim.castShadow = true;
+    const capPatch = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.026, 0.008), neonLimeMat);
+    capPatch.position.set(0, 0.072, 0.186);
+    const capStrap = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.020, 0.012), webbingMat);
+    capStrap.position.set(0, 0.022, -0.194);
+
+    // 캠프캡 챙 위에 자연스럽게 얹은 미러 스포츠 선글라스
+    const goggleG = new THREE.Group();
+    goggleG.position.set(0, 0.058, 0.132);
+    goggleG.rotation.x = -0.16;
+    const goggleLens = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.172, 0.172, 0.056, 18, 1, true, -0.66, 1.32),
+      visorLensMat
+    );
+    goggleLens.position.set(0, 0, -0.084);
+    const goggleFrameTop = new THREE.Mesh(
+      new THREE.TorusGeometry(0.173, 0.007, 6, 18, 1.32),
+      silverMat
+    );
+    goggleFrameTop.rotation.x = Math.PI / 2;
+    goggleFrameTop.rotation.z = Math.PI * 0.5 - 0.66;
+    goggleFrameTop.position.set(0, 0.028, -0.084);
+    goggleG.add(goggleLens, goggleFrameTop);
+
+    capGroup.add(capDome, capBrim, capPatch, capStrap, goggleG);
+    headPivot.add(capGroup);
+
+    // 야간 등산로 전용 초경량 컴팩트 헤드랜턴 (캠프캡 정면)
+    const hlCase = new THREE.Mesh(
+      new THREE.BoxGeometry(0.050, 0.024, 0.022),
+      new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.45, metalness: 0.4 })
+    );
+    hlCase.position.set(0, 0.258, 0.204);
     headlampBulbMat = new THREE.MeshStandardMaterial({
       color: 0xe2e8f0, emissive: 0xfff3c4, emissiveIntensity: 0.0, roughness: 0.2
     });
-    const hlBulb = new THREE.Mesh(new THREE.CircleGeometry(0.014, 10), headlampBulbMat);
-    hlBulb.position.set(0, 0.15, 0.156);
+    const hlBulb = new THREE.Mesh(new THREE.CircleGeometry(0.011, 10), headlampBulbMat);
+    hlBulb.position.set(0, 0.258, 0.216);
     headlampGlow = new THREE.Sprite(new THREE.SpriteMaterial({
       map: texSoftGlow, color: 0xfff4d6, transparent: true, opacity: 0.0,
       blending: THREE.AdditiveBlending, depthWrite: false
     }));
-    headlampGlow.position.set(0, 0.15, 0.17);
+    headlampGlow.position.set(0, 0.258, 0.228);
     headlampGlow.scale.set(0.32, 0.32, 1);
     headPivot.add(hlCase, hlBulb, headlampGlow);
 
@@ -5259,39 +5647,99 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
     scene.add(headlampTarget);
     headlampSpot.target = headlampTarget;
 
-    // 65L Backpacking Pack + Head Lid + Rolled Foam Pad + Strapped Trekking Poles (텐트 설치 또는 의자 착석 시 자동으로 내려둠)
+    // 화이트 X-Pac 초경량(UL) 롤탑 백패킹 배낭 (둥글고 입체적인 실루엣)
     const packGroup = new THREE.Group();
-    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.58, 0.24), packMat);
-    pack.position.set(0, 0.34, -0.22);
+    const pack = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.135, 0.42, 14), xpacMat);
+    pack.scale.set(1.12, 1.0, 0.72);
+    pack.position.set(0, 0.25, -0.225);
     pack.castShadow = true;
     packGroup.add(pack);
 
-    const packTop = new THREE.Mesh(new THREE.CylinderGeometry(0.155, 0.155, 0.35, 12), jacketDarkMat);
-    packTop.rotation.z = Math.PI / 2;
-    packTop.position.set(0, 0.64, -0.22);
-    packGroup.add(packTop);
+    const rollTop = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.065, 0.33, 12), xpacMat);
+    rollTop.rotation.z = Math.PI / 2;
+    rollTop.position.set(0, 0.475, -0.220);
+    rollTop.castShadow = true;
+    const yStrap = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.32, 0.014), webbingMat);
+    yStrap.position.set(0, 0.35, -0.328);
+    packGroup.add(rollTop, yStrap);
 
-    const foamPad = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.072, 0.46, 12), padMat);
-    foamPad.rotation.z = Math.PI / 2;
-    foamPad.position.set(0, 0.02, -0.26);
-    packGroup.add(foamPad);
+    // 배낭 뒷면 지그재그 네온 라임 번지 코드
+    const bungeePts = [
+      new THREE.Vector3(-0.11, 0.39, -0.328),
+      new THREE.Vector3( 0.11, 0.31, -0.328),
+      new THREE.Vector3(-0.11, 0.23, -0.328),
+      new THREE.Vector3( 0.11, 0.15, -0.328)
+    ];
+    packGroup.add(new THREE.Mesh(
+      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(bungeePts), 20, 0.006, 6, false),
+      neonLimeMat
+    ));
 
-    // 배낭 측면에 결속된 접이식 카본 트레킹 폴 한 쌍
-    [-0.19, 0.19].forEach(px => {
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.007, 0.68, 6), poleMat);
-      pole.position.set(px, 0.40, -0.25);
-      pole.rotation.x = 0.08;
-      packGroup.add(pole);
+    // 하단에 가로로 묶은 노란 아코디언 발포매트
+    const zPad = new THREE.Mesh(new THREE.BoxGeometry(0.40, 0.105, 0.115), yellowPadMat);
+    zPad.position.set(0, 0.02, -0.255);
+    zPad.castShadow = true;
+    [-0.12, 0.12].forEach(sx => {
+      const padStrap = new THREE.Mesh(new THREE.BoxGeometry(0.020, 0.120, 0.126), webbingMat);
+      padStrap.position.set(sx, 0.02, -0.255);
+      packGroup.add(padStrap);
     });
+    packGroup.add(zPad);
+
+    // 배낭 우측 메쉬 포켓에 꽂힌 반투명 민트 날진 물통
+    const nalgene = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 0.160, 12), nalgeneMat);
+    nalgene.position.set(0.175, 0.18, -0.220);
+    const nalgeneCap = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.024, 10), webbingMat);
+    nalgeneCap.position.set(0.175, 0.272, -0.220);
+    packGroup.add(nalgene, nalgeneCap);
+
+    // 배낭 왼쪽 카라비너에 매달려 찰랑이는 티타늄 컵
+    const packMugPivot = new THREE.Group();
+    packMugPivot.position.set(-0.175, 0.32, -0.270);
+    const mugCarabiner = new THREE.Mesh(new THREE.TorusGeometry(0.016, 0.0036, 6, 10), neonLimeMat);
+    const mugBody = new THREE.Mesh(new THREE.CylinderGeometry(0.040, 0.037, 0.078, 14), titaniumMat);
+    mugBody.position.set(-0.016, -0.050, 0);
+    mugBody.rotation.z = 0.22;
+    mugBody.castShadow = true;
+    const mugHandle = new THREE.Mesh(new THREE.TorusGeometry(0.019, 0.0036, 6, 10), titaniumMat);
+    mugHandle.position.set(0.012, -0.042, 0);
+    packMugPivot.add(mugCarabiner, mugBody, mugHandle);
+    packGroup.add(packMugPivot);
+
+    // 배낭 오른쪽 상단에 매달린 미니 LED 캠핑 랜턴 (야간 자동 점등)
+    const packLanternPivot = new THREE.Group();
+    packLanternPivot.position.set(0.175, 0.34, -0.270);
+    const lanHook = new THREE.Mesh(new THREE.TorusGeometry(0.013, 0.0032, 6, 10), silverMat);
+    const lanTop = new THREE.Mesh(new THREE.CylinderGeometry(0.023, 0.025, 0.024, 10), webbingMat);
+    lanTop.position.set(0.007, -0.026, 0);
+    const packLanternBulbMat = new THREE.MeshStandardMaterial({
+      color: 0xfff9e6, emissive: 0xffb347, emissiveIntensity: 0.35, roughness: 0.20
+    });
+    const lanGlass = new THREE.Mesh(new THREE.CylinderGeometry(0.021, 0.021, 0.052, 12), packLanternBulbMat);
+    lanGlass.position.set(0.007, -0.062, 0);
+    const lanBase = new THREE.Mesh(new THREE.CylinderGeometry(0.023, 0.023, 0.022, 10), neonLimeMat);
+    lanBase.position.set(0.007, -0.096, 0);
+    const packLanternGlow = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: texSoftGlow, color: 0xffcf75, transparent: true, opacity: 0.0,
+      blending: THREE.AdditiveBlending, depthWrite: false
+    }));
+    packLanternGlow.position.set(0.007, -0.062, 0);
+    packLanternGlow.scale.set(0.42, 0.42, 1);
+    packLanternPivot.add(lanHook, lanTop, lanGlass, lanBase, packLanternGlow);
+    packGroup.add(packLanternPivot);
+
     upperBodyPivot.add(packGroup);
 
     playerParts = {
       bodyPivot, upperBodyPivot, headPivot,
-      leftLeg: leftLegRig.hip, leftKnee: leftLegRig.knee,
-      rightLeg: rightLegRig.hip, rightKnee: rightLegRig.knee,
+      leftLeg: leftLegRig.hip, leftKnee: leftLegRig.knee, leftAnkle: leftLegRig.ankle,
+      rightLeg: rightLegRig.hip, rightKnee: rightLegRig.knee, rightAnkle: rightLegRig.ankle,
       leftArm: leftArmRig.shoulder, leftElbow: leftArmRig.elbow,
       rightArm: rightArmRig.shoulder, rightElbow: rightArmRig.elbow,
-      torso, packGroup
+      torso, packGroup,
+      eyeL, eyeR, scarfTail, packMugPivot, packLanternPivot,
+      packLanternBulbMat, packLanternGlow,
+      blinkTimer: 2.8, blinkAge: 0
     };
     scene.add(playerGroup);
   }
@@ -6755,6 +7203,13 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
     updateSnowClearanceForTent();
     updateCampActionButtons();
 
+    // 텐트 설치 직후 캐릭터가 텐트 외벽과 겹치지 않도록 바깥으로 부드럽게 위치 보정
+    if (!state.insideTent) {
+      const safePos = pushOutOfTentBounds(playerPos.x, playerPos.z, playerPos.y, tentOrigin, tentYaw, style, 0.36);
+      playerPos.x = safePos.x;
+      playerPos.z = safePos.z;
+    }
+
     return pitchedSurface;
   }
 
@@ -7654,14 +8109,13 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
       playerPos.set(bx, by, bz);
       targetPlayerY = by;
       playerYaw = 0;
-      camState.yaw = 0.14;
-      camState.pitch = 0.12;
+      camState.yaw = Math.PI + 0.06;
+      camState.pitch = 0.10;
     }
 
     state.currentAltitude = getRealAltitudeFromY(playerPos.y);
     document.getElementById('btn-go-summit').classList.toggle('btn-active', state.location === 'summit');
     document.getElementById('btn-go-seonjaryeong').classList.toggle('btn-active', state.location === 'seonjaryeong');
-    document.getElementById('btn-go-trail').classList.toggle('btn-active', state.location === 'trail');
     document.getElementById('btn-go-beach').classList.toggle('btn-active', state.location === 'beach');
     camInitialized = false;
     applyEnvironment();
@@ -7825,14 +8279,7 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
       dl.glow.scale.setScalar(p.night > 0.5 ? 1.38 : 0.95);
     });
 
-    // ④ 해변 스트링 라이트(알전구) · ⑤ 해수면 해무 · ⑥ 조수 웅덩이 · ⑦ 원경 선박 항해등 갱신
-    const stringLightOn = p.night > 0.12 || activePreset === 'sunset' || activePreset === 'sunrise';
-    beachStringLights.forEach(sl => {
-      sl.mat.emissiveIntensity = stringLightOn ? (p.night > 0.5 ? 3.1 : 1.75) : 0.12;
-      sl.glow.material.opacity = stringLightOn ? (p.night > 0.5 ? 0.86 : 0.44) : 0.0;
-      sl.glow.scale.setScalar(p.night > 0.5 ? 1.18 : 0.78);
-    });
-
+    // ⑤ 해수면 해무 · ⑥ 조수 웅덩이 · ⑦ 원경 선박 항해등 갱신
     const mistOp = (activePreset === 'sunrise' || isClouds) ? (p.night > 0.5 ? 0.08 : 0.24) : (isRain ? 0.18 : 0.04);
     coastalMistSprites.forEach(sp => {
       sp.material.color.copy(horC).lerp(new THREE.Color(0xf8fafc), 0.72);
@@ -7846,6 +8293,29 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
         sg.userData.navLight.material.opacity = p.night > 0.25 ? 0.85 : 0.0;
       }
     });
+
+    // 등대 작동 시간대 연동 (노을·별밤·일출 시간대에만 점등 및 회전, 한낮에는 소등)
+    if (activePreset === 'night') lighthousePower = 1.0;
+    else if (activePreset === 'sunset') lighthousePower = 0.62;
+    else if (activePreset === 'sunrise') lighthousePower = 0.46;
+    else lighthousePower = 0.0;
+
+    const lhOn = lighthousePower > 0.01;
+    const weatherScatter = isRain ? 1.28 : (isSnow || isClouds ? 1.15 : 1.0);
+    if (lighthouseBeam) lighthouseBeam.visible = lhOn;
+    if (lighthouseBeamUniforms) {
+      lighthouseBeamUniforms.uIntensity.value = lhOn ? lighthousePower * 0.44 * weatherScatter : 0.0;
+    }
+    if (lighthouseLampMat) {
+      lighthouseLampMat.color.setHex(lhOn ? 0xfff7d6 : 0x94a3b8);
+      lighthouseLampMat.emissiveIntensity = lhOn ? (0.85 + lighthousePower * 1.65) : 0.0;
+    }
+    if (lighthouseLight) {
+      lighthouseLight.intensity = lhOn ? lighthousePower * 2.4 : 0.0;
+    }
+    if (lighthouseGlow && !lhOn) {
+      lighthouseGlow.material.opacity = 0.0;
+    }
 
     // ④ 능선·고원 위 움직이는 구름 그림자(Moving Cloud Shadows) 강도 동기화
     const dayShadowReady = p.night < 0.35 && !isRain && !isSnow;
@@ -8206,10 +8676,6 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
       teleportTo('seonjaryeong');
       showToast('🌾 청풍고원 솔바람령 1,157m 풍력 고원으로 이동했습니다.');
     });
-    document.getElementById('btn-go-trail').addEventListener('click', () => {
-      teleportTo('trail');
-      showToast('🥾 청령산 운해봉 등산로 입구로 이동했습니다.');
-    });
     document.getElementById('btn-go-beach').addEventListener('click', () => {
       teleportTo('beach');
       showToast('🏖️ 여명 노지 해변 캠핑장으로 이동했습니다.');
@@ -8472,7 +8938,6 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
         state.currentAltitude = newAlt;
         document.getElementById('btn-go-summit').classList.toggle('btn-active', newLoc === 'summit');
         document.getElementById('btn-go-seonjaryeong').classList.toggle('btn-active', newLoc === 'seonjaryeong');
-        document.getElementById('btn-go-trail').classList.toggle('btn-active', newLoc === 'trail');
         document.getElementById('btn-go-beach').classList.toggle('btn-active', newLoc === 'beach');
         applyEnvironment();
         if (newLoc === 'summit') showToast('⛰️ 청령산 운해봉 1,708m 정상에 도착했습니다!');
@@ -8504,56 +8969,111 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
       }
       const poseLerp = Math.min(1, dt * 12);
       if (state.sitting) {
-        // 헬리녹스 체어원 해먹 시트에 깊숙이 등을 기대어 앉는 편안한 착석 포즈
-        const breath = Math.sin(t * 1.6) * 0.012;
-        playerParts.bodyPivot.position.y += (-0.42 - playerParts.bodyPivot.position.y) * poseLerp;
-        playerParts.bodyPivot.position.z += (-0.05 - playerParts.bodyPivot.position.z) * poseLerp;
+        // 3.8등신 캐릭터가 헬리녹스 체어원 해먹 시트에 포근히 기대어 앉는 휴식 포즈
+        const breath = Math.sin(t * 1.45) * 0.014;
+        const chillGazeY = Math.sin(t * 0.42) * 0.15;
+        const chillTiltZ = Math.cos(t * 0.36) * 0.035;
 
-        playerParts.upperBodyPivot.rotation.x += ((-0.35 + breath) - playerParts.upperBodyPivot.rotation.x) * poseLerp;
-        playerParts.headPivot.rotation.x += ((0.24 - breath * 0.5) - playerParts.headPivot.rotation.x) * poseLerp;
+        // 엉덩이(hip=0.56)가 해먹 시트 포켓(y≈0.42)에 포근하게 안착
+        playerParts.bodyPivot.position.y += (-0.138 - playerParts.bodyPivot.position.y) * poseLerp;
+        playerParts.bodyPivot.position.z += (-0.065 - playerParts.bodyPivot.position.z) * poseLerp;
 
-        // 허벅지는 시트 앞쪽을 자연스럽게 따라가고, 무릎을 살짝 벌린 채 종아리를 내려 등산화가 지면에 안착
-        playerParts.leftLeg.rotation.x += (-1.52 - playerParts.leftLeg.rotation.x) * poseLerp;
-        playerParts.rightLeg.rotation.x += (-1.52 - playerParts.rightLeg.rotation.x) * poseLerp;
-        playerParts.leftLeg.rotation.y += (0.14 - playerParts.leftLeg.rotation.y) * poseLerp;
-        playerParts.rightLeg.rotation.y += (-0.14 - playerParts.rightLeg.rotation.y) * poseLerp;
-        playerParts.leftKnee.rotation.x += (1.32 - playerParts.leftKnee.rotation.x) * poseLerp;
-        playerParts.rightKnee.rotation.x += (1.32 - playerParts.rightKnee.rotation.x) * poseLerp;
+        // 상체를 등받이 각도에 맞춰 기대고, 고개는 풍경을 바라보며 은은하게 움직임
+        playerParts.upperBodyPivot.rotation.x += ((-0.38 + breath) - playerParts.upperBodyPivot.rotation.x) * poseLerp;
+        playerParts.headPivot.rotation.x += ((0.26 - breath * 0.5) - playerParts.headPivot.rotation.x) * poseLerp;
+        playerParts.headPivot.rotation.y += (chillGazeY - playerParts.headPivot.rotation.y) * poseLerp;
+        playerParts.headPivot.rotation.z += (chillTiltZ - playerParts.headPivot.rotation.z) * poseLerp;
 
-        // 팔꿈치를 굽혀 두 손을 허벅지 위에 편안하게 올려놓은 휴식 자세
-        playerParts.leftArm.rotation.x += (-0.28 - playerParts.leftArm.rotation.x) * poseLerp;
-        playerParts.rightArm.rotation.x += (-0.28 - playerParts.rightArm.rotation.x) * poseLerp;
-        playerParts.leftArm.rotation.z += (0.15 - playerParts.leftArm.rotation.z) * poseLerp;
-        playerParts.rightArm.rotation.z += (-0.15 - playerParts.rightArm.rotation.z) * poseLerp;
-        playerParts.leftElbow.rotation.x += (-0.95 - playerParts.leftElbow.rotation.x) * poseLerp;
-        playerParts.rightElbow.rotation.x += (-0.95 - playerParts.rightElbow.rotation.x) * poseLerp;
-        playerParts.leftElbow.rotation.z += (-0.18 - playerParts.leftElbow.rotation.z) * poseLerp;
-        playerParts.rightElbow.rotation.z += (0.18 - playerParts.rightElbow.rotation.z) * poseLerp;
+        // 짧은 다리를 시트 앞으로 편안하게 뻗고 살짝 비대칭으로 휴식
+        playerParts.leftLeg.rotation.x += (-1.42 - playerParts.leftLeg.rotation.x) * poseLerp;
+        playerParts.rightLeg.rotation.x += (-1.38 - playerParts.rightLeg.rotation.x) * poseLerp;
+        playerParts.leftLeg.rotation.y += (0.18 - playerParts.leftLeg.rotation.y) * poseLerp;
+        playerParts.rightLeg.rotation.y += (-0.22 - playerParts.rightLeg.rotation.y) * poseLerp;
+        playerParts.leftLeg.rotation.z += (-0.05 - playerParts.leftLeg.rotation.z) * poseLerp;
+        playerParts.rightLeg.rotation.z += (0.06 - playerParts.rightLeg.rotation.z) * poseLerp;
+
+        playerParts.leftKnee.rotation.x += (0.92 - playerParts.leftKnee.rotation.x) * poseLerp;
+        playerParts.rightKnee.rotation.x += (0.82 - playerParts.rightKnee.rotation.x) * poseLerp;
+        playerParts.leftAnkle.rotation.x += (0.24 - playerParts.leftAnkle.rotation.x) * poseLerp;
+        playerParts.rightAnkle.rotation.x += (0.30 - playerParts.rightAnkle.rotation.x) * poseLerp;
+
+        // 어깨 힘을 빼고 팔꿈치를 자연스럽게 벌린 뒤 두 손을 허벅지 위에 올림
+        playerParts.leftArm.rotation.x += ((0.10 - breath * 0.4) - playerParts.leftArm.rotation.x) * poseLerp;
+        playerParts.rightArm.rotation.x += ((0.04 - breath * 0.4) - playerParts.rightArm.rotation.x) * poseLerp;
+        playerParts.leftArm.rotation.z += (-0.20 - playerParts.leftArm.rotation.z) * poseLerp;
+        playerParts.rightArm.rotation.z += (0.20 - playerParts.rightArm.rotation.z) * poseLerp;
+
+        playerParts.leftElbow.rotation.x += (-0.56 - playerParts.leftElbow.rotation.x) * poseLerp;
+        playerParts.rightElbow.rotation.x += (-0.48 - playerParts.rightElbow.rotation.x) * poseLerp;
+        playerParts.leftElbow.rotation.z += (0.32 - playerParts.leftElbow.rotation.z) * poseLerp;
+        playerParts.rightElbow.rotation.z += (-0.32 - playerParts.rightElbow.rotation.z) * poseLerp;
       } else {
-        const targetBob = isMoving ? Math.abs(Math.sin(walkCycle)) * 0.055 : Math.sin(t * 2.0) * 0.012;
+        const targetBob = isMoving ? Math.abs(Math.sin(walkCycle)) * 0.065 : Math.sin(t * 2.0) * 0.014;
         playerParts.bodyPivot.position.y += (targetBob - playerParts.bodyPivot.position.y) * poseLerp;
         playerParts.bodyPivot.position.z += (0 - playerParts.bodyPivot.position.z) * poseLerp;
 
-        const targetLean = isMoving ? 0.06 : 0;
+        const targetLean = isMoving ? 0.07 : 0;
         playerParts.upperBodyPivot.rotation.x += (targetLean - playerParts.upperBodyPivot.rotation.x) * poseLerp;
         playerParts.headPivot.rotation.x += (-targetLean * 0.6 - playerParts.headPivot.rotation.x) * poseLerp;
+        playerParts.headPivot.rotation.y += (0 - playerParts.headPivot.rotation.y) * poseLerp;
+        playerParts.headPivot.rotation.z += (0 - playerParts.headPivot.rotation.z) * poseLerp;
 
-        const swing = isMoving ? Math.sin(walkCycle) * 0.58 : 0;
+        const swing = isMoving ? Math.sin(walkCycle) * 0.66 : 0;
         playerParts.leftLeg.rotation.x = swing;
         playerParts.rightLeg.rotation.x = -swing;
         playerParts.leftLeg.rotation.y += (0 - playerParts.leftLeg.rotation.y) * poseLerp;
         playerParts.rightLeg.rotation.y += (0 - playerParts.rightLeg.rotation.y) * poseLerp;
+        playerParts.leftLeg.rotation.z += (0 - playerParts.leftLeg.rotation.z) * poseLerp;
+        playerParts.rightLeg.rotation.z += (0 - playerParts.rightLeg.rotation.z) * poseLerp;
         playerParts.leftKnee.rotation.x = isMoving ? Math.max(0, -swing) * 0.72 + 0.08 : 0;
         playerParts.rightKnee.rotation.x = isMoving ? Math.max(0, swing) * 0.72 + 0.08 : 0;
+        playerParts.leftAnkle.rotation.x += (0 - playerParts.leftAnkle.rotation.x) * poseLerp;
+        playerParts.rightAnkle.rotation.x += (0 - playerParts.rightAnkle.rotation.x) * poseLerp;
 
-        playerParts.leftArm.rotation.x = -swing * 0.7;
-        playerParts.rightArm.rotation.x = swing * 0.7;
-        playerParts.leftArm.rotation.z += (0.04 - playerParts.leftArm.rotation.z) * poseLerp;
-        playerParts.rightArm.rotation.z += (-0.04 - playerParts.rightArm.rotation.z) * poseLerp;
+        playerParts.leftArm.rotation.x = -swing * 0.72;
+        playerParts.rightArm.rotation.x = swing * 0.72;
+        playerParts.leftArm.rotation.z += (-0.08 - playerParts.leftArm.rotation.z) * poseLerp;
+        playerParts.rightArm.rotation.z += (0.08 - playerParts.rightArm.rotation.z) * poseLerp;
         playerParts.leftElbow.rotation.x = isMoving ? -Math.max(0, swing) * 0.42 - 0.14 : -0.10;
         playerParts.rightElbow.rotation.x = isMoving ? -Math.max(0, -swing) * 0.42 - 0.14 : -0.10;
         playerParts.leftElbow.rotation.z += (0 - playerParts.leftElbow.rotation.z) * poseLerp;
         playerParts.rightElbow.rotation.z += (0 - playerParts.rightElbow.rotation.z) * poseLerp;
+      }
+
+      // 지브리풍 산행객 살아있는 디테일: 자연스러운 눈 깜빡임 + 목도리·티타늄 컵·미니 랜턴 흔들림 & 야간 점등
+      if (playerParts.eyeL && playerParts.eyeR) {
+        playerParts.blinkTimer -= dt;
+        let eyeScaleY = 1.0;
+        if (playerParts.blinkTimer <= 0) {
+          playerParts.blinkAge += dt;
+          const bDur = 0.15;
+          if (playerParts.blinkAge >= bDur) {
+            playerParts.blinkAge = 0;
+            playerParts.blinkTimer = 2.6 + Math.random() * 2.8;
+          } else {
+            eyeScaleY = Math.max(0.08, 1.0 - Math.sin((playerParts.blinkAge / bDur) * Math.PI) * 0.94);
+          }
+        }
+        playerParts.eyeL.scale.y = eyeScaleY;
+        playerParts.eyeR.scale.y = eyeScaleY;
+      }
+      if (playerParts.scarfTail) {
+        const scarfSway = (isMoving ? Math.sin(walkCycle * 1.0) * 0.16 : 0) + Math.sin(t * 2.6) * 0.06;
+        playerParts.scarfTail.rotation.x = 0.06 + (isMoving ? 0.14 : 0) + Math.abs(scarfSway) * 0.45;
+        playerParts.scarfTail.rotation.z = scarfSway;
+      }
+      if (playerParts.packMugPivot && playerParts.packLanternPivot) {
+        const swingAmt = isMoving ? 0.22 : 0.04;
+        playerParts.packMugPivot.rotation.z = Math.sin(t * (isMoving ? 7.5 : 2.1)) * swingAmt;
+        playerParts.packMugPivot.rotation.x = Math.cos(t * (isMoving ? 6.5 : 1.7)) * swingAmt * 0.7;
+        playerParts.packLanternPivot.rotation.z = Math.sin(t * (isMoving ? 7.0 : 1.9) + 1.1) * swingAmt * 0.85;
+        playerParts.packLanternPivot.rotation.x = Math.cos(t * (isMoving ? 6.0 : 1.6) + 0.8) * swingAmt * 0.65;
+      }
+      if (playerParts.packLanternBulbMat && playerParts.packLanternGlow) {
+        const packDark = skyUniforms ? skyUniforms.uNightFactor.value > 0.12 : false;
+        const flicker = 0.92 + Math.sin(t * 7.2) * 0.08;
+        playerParts.packLanternBulbMat.emissiveIntensity = packDark ? 2.2 * flicker : 0.18;
+        playerParts.packLanternGlow.material.opacity = packDark ? 0.62 * flicker : 0.0;
       }
     }
     pushMyMultiplayerState(false, isMoving);
@@ -8581,7 +9101,7 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
     } else if (state.camMode === 'first') {
       const headBob = isMoving ? Math.sin(walkCycle * 2) * 0.036 : Math.sin(t * 1.8) * 0.006;
       const swayX = isMoving ? Math.cos(walkCycle) * 0.018 : 0;
-      const eyeY = (state.sitting ? 1.12 : 1.62) + headBob;
+      const eyeY = (state.sitting ? 0.94 : 1.24) + headBob;
       desiredCamPos.set(
         playerPos.x + Math.cos(camState.yaw) * swayX,
         playerPos.y + eyeY,
@@ -8599,8 +9119,7 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
       smoothCamTarget.copy(desiredCamLook);
       camInitialized = true;
     } else {
-      const focusY = state.sitting ? 1.02 : 1.38;
-      desiredCamLook.set(playerPos.x, playerPos.y + focusY, playerPos.z);
+      desiredCamLook.set(playerPos.x, playerPos.y + (state.sitting ? 0.78 : 1.05), playerPos.z);
       const horiz = Math.cos(camState.pitch) * camState.dist;
       desiredCamPos.set(
         desiredCamLook.x + Math.sin(camState.yaw) * horiz,
@@ -8733,22 +9252,35 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
     for (let i = 0; i < coastalMistSprites.length; i++) {
       const sp = coastalMistSprites[i];
       const u = sp.userData;
-      sp.position.x = u.baseX + Math.sin(t * 0.05 * u.speed + u.phase) * 32;
-      sp.position.z = u.baseZ - ((t * u.speed * 0.6 + u.phase * 15) % 42);
+      sp.position.x = u.baseX + Math.sin(t * 0.08 * u.speed + u.phase) * 24;
+      sp.position.z = u.baseZ + Math.cos(t * 0.06 * u.speed + u.phase) * 8;
     }
 
-    // ⑦ 수평선 원경 선박 항해 & 너울 흔들림
+    // ⑦ 수평선 원경 선박 항해 애니메이션
     for (let i = 0; i < distantShips.length; i++) {
       const sg = distantShips[i];
       const u = sg.userData;
       sg.position.x += u.dir * u.speed * dt;
-      if (sg.position.x > BEACH_CENTER.x + 2600) sg.position.x = BEACH_CENTER.x - 2600;
-      if (sg.position.x < BEACH_CENTER.x - 2600) sg.position.x = BEACH_CENTER.x + 2600;
-      sg.position.y = OCEAN_LEVEL + 0.35 + Math.sin(t * 1.2 + u.phase) * 0.35;
-      sg.rotation.z = Math.sin(t * 1.1 + u.phase) * 0.025;
+      if (sg.position.x > BEACH_CENTER.x + 1800) sg.position.x = BEACH_CENTER.x - 1800;
+      if (sg.position.x < BEACH_CENTER.x - 1800) sg.position.x = BEACH_CENTER.x + 1800;
     }
 
-    if (lighthouseBeam) lighthouseBeam.rotation.y = t * 0.75;
+    if (lighthouseBeam) {
+      if (lighthousePower > 0.01) {
+        lighthouseBeam.rotation.y += dt * 0.52;
+        if (lighthouseGlow) {
+          // 등대 빛줄기가 카메라 방향을 스칠 때 실제 등대처럼 은은한 섬광(Flash) 연출
+          const lhPos = new THREE.Vector3();
+          lighthouseBeam.getWorldPosition(lhPos);
+          const toCam = new THREE.Vector3().subVectors(camera.position, lhPos).normalize();
+          const beamDir = new THREE.Vector3(Math.cos(lighthouseBeam.rotation.y), 0, -Math.sin(lighthouseBeam.rotation.y));
+          const align = Math.pow(Math.abs(toCam.dot(beamDir)), 10.0);
+          lighthouseGlow.material.opacity = lighthousePower * (0.28 + align * 0.62);
+          const gScale = 8.5 + align * 14.5 * lighthousePower;
+          lighthouseGlow.scale.set(gScale, gScale, 1);
+        }
+      }
+    }
 
     // Campfire flicker & sparks
     if (campfireLight) {
@@ -8940,7 +9472,7 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
       if (hlActive) {
         const dirX = state.camMode === 'first' ? -Math.sin(camState.yaw) : Math.sin(playerYaw);
         const dirZ = state.camMode === 'first' ? -Math.cos(camState.yaw) : Math.cos(playerYaw);
-        headlampSpot.position.set(playerPos.x, playerPos.y + 1.56, playerPos.z);
+        headlampSpot.position.set(playerPos.x, playerPos.y + 1.26, playerPos.z);
         headlampTarget.position.set(playerPos.x + dirX * 14, playerPos.y + 0.5, playerPos.z + dirZ * 14);
         headlampTarget.updateMatrixWorld();
       }
@@ -8961,7 +9493,7 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
           const dirZ = state.camMode === 'first' ? -Math.cos(camState.yaw) : Math.cos(playerYaw);
           bp.position.set(
             playerPos.x + dirX * 0.24,
-            playerPos.y + (state.sitting ? 1.15 : 1.48),
+            playerPos.y + (state.sitting ? 0.96 : 1.12),
             playerPos.z + dirZ * 0.24
           );
           bp.userData.vel.set(dirX * 0.36 + (Math.random() - 0.5) * 0.08, 0.26, dirZ * 0.36 + (Math.random() - 0.5) * 0.08);
