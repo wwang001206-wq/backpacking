@@ -19,7 +19,14 @@
     canvas { display: block; width: 100%; height: 100%; }
     #cinema-vignette {
       position: fixed; inset: 0; pointer-events: none; z-index: 5;
-      background: radial-gradient(ellipse at center, rgba(0,0,0,0) 58%, rgba(6,10,18,0.34) 100%);
+      background: radial-gradient(ellipse at center, rgba(0,0,0,0) 56%, rgba(6,10,18,0.36) 100%);
+      transition: background 0.8s ease;
+    }
+    #film-grade-overlay {
+      position: fixed; inset: 0; pointer-events: none; z-index: 5;
+      mix-blend-mode: soft-light; opacity: 0.34;
+      background: linear-gradient(180deg, rgba(255,190,130,0.22) 0%, rgba(255,245,230,0.06) 55%, rgba(30,45,75,0.22) 100%);
+      transition: background 0.9s ease, opacity 0.9s ease;
     }
     #lens-rain-canvas {
       position: fixed; inset: 0; width: 100%; height: 100%;
@@ -62,8 +69,9 @@
 <body>
   <!-- 3D Viewport -->
   <div id="canvas-container"></div>
-  <!-- Subtle Optical Camera Vignette -->
+  <!-- Subtle Optical Camera Vignette & Film Color Grading -->
   <div id="cinema-vignette"></div>
+  <div id="film-grade-overlay"></div>
   <!-- Camera Lens Raindrops Overlay -->
   <canvas id="lens-rain-canvas"></canvas>
 
@@ -234,6 +242,11 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
   let cloudSprites = [];
   let summitGrassTufts = [];
   let seonjaryeongGrassTufts = [];
+  let seonWaveGrassMat = null;
+  const seonWaveUniforms = {
+    uTime: { value: 0 },
+    uWindStrength: { value: 1.0 }
+  };
   let windTurbineRotors = [];
   let turbineBeacons = [];
   let eagleGroups = [];
@@ -253,6 +266,70 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
   let massifForestMat = null;
   let trailSnowGroup = null;
   let trailWeatherMats = {};
+  let trailRibbons = [];
+  let trailStreamUniforms = null;
+  let trailWaterfallSprays = [];
+  let trailBroadleafMat = null;
+
+  // ④ 구름 그림자 · ⑤ 상고대 & 바닥 눈보라 · ⑥ 광원 소프트 블룸 참조
+  const cloudShadowUniforms = {
+    uCloudShadowTime: { value: 0 },
+    uCloudShadowStrength: { value: 0.0 }
+  };
+  let alpineFrostMats = [];
+  let hoarfrostGroups = [];
+  let spindriftPoints = null, spindriftGeo = null, spindriftWisps = [];
+  let campfireBloomCore = null, campfireBloomHalo = null, tentOuterBloom = null;
+
+  // ④ 월드 좌표 기반 움직이는 구름 그림자(Moving Cloud Shadows)를 지형 PBR 셰이더에 주입
+  function applyCloudShadowShader(material, strengthMult = 1.0) {
+    if (!material) return;
+    material.onBeforeCompile = (shader) => {
+      shader.uniforms.uCloudShadowTime = cloudShadowUniforms.uCloudShadowTime;
+      shader.uniforms.uCloudShadowStrength = cloudShadowUniforms.uCloudShadowStrength;
+      shader.uniforms.uCloudShadowMult = { value: strengthMult };
+
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', `#include <common>\nvarying vec3 vCloudWorldPos;`)
+        .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>\nvCloudWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`);
+
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          `#include <common>
+          uniform float uCloudShadowTime;
+          uniform float uCloudShadowStrength;
+          uniform float uCloudShadowMult;
+          varying vec3 vCloudWorldPos;
+          float csHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }
+          float csNoise(vec2 p) {
+            vec2 i = floor(p); vec2 f = fract(p);
+            f = f * f * (3.0 - 2.0 * f);
+            return mix(mix(csHash(i), csHash(i + vec2(1.0, 0.0)), f.x),
+                       mix(csHash(i + vec2(0.0, 1.0)), csHash(i + vec2(1.0, 1.0)), f.x), f.y);
+          }
+          float csFbm(vec2 p) {
+            float v = 0.0, a = 0.5;
+            for (int i = 0; i < 3; i++) { v += a * csNoise(p); p *= 2.04; a *= 0.5; }
+            return v;
+          }`
+        )
+        .replace(
+          '#include <tonemapping_fragment>',
+          `if (uCloudShadowStrength > 0.001) {
+            vec2 csUv = vCloudWorldPos.xz * 0.0021 + vec2(uCloudShadowTime * 0.018, uCloudShadowTime * 0.009);
+            float warp = csNoise(csUv * 0.7 - vec2(uCloudShadowTime * 0.006, 0.0));
+            float cField = csFbm(csUv + warp * 0.42);
+            float shadowMask = smoothstep(0.46, 0.72, cField) * uCloudShadowStrength * uCloudShadowMult;
+            // 구름 그림자가 덮인 구간은 자연스러운 대기 산란 톤(약간 푸른빛이 감도는 음영)으로 감쇠
+            vec3 shadowTint = mix(vec3(1.0), vec3(0.56, 0.62, 0.73), clamp(shadowMask, 0.0, 0.72));
+            gl_FragColor.rgb *= shadowTint;
+          }
+          #include <tonemapping_fragment>`
+        );
+    };
+    material.needsUpdate = true;
+  }
 
   // Player & Tent & Chair references
   let playerGroup, playerParts = {};
@@ -448,14 +525,14 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
     return Math.sin(u * Math.PI * 3.0 + 0.45);
   }
 
-  // 등산로 중심 고도 (깔딱고개 급경사 + 능선 안부 굴곡 + 해발 550m·1,150m 쉼터)
+  // 등산로 중심 고도 (완만한 능선과 현실적인 깔딱고개가 자연스럽게 이어지는 등고선 프로필)
   function getTrailBaseY(z) {
     const yTop = getSummitHeight(6.0, TRAIL_Z_START);
     const yBot = getBeachHeight(12.0, TRAIL_Z_END);
     const u = Math.max(0, Math.min(1, (z - TRAIL_Z_START) / TRAIL_LEN_Z));
-    // 급경사 깔딱고개와 완만한 능선 구간이 교차하는 실제 산악 등고선 프로필
-    const steepPitch = -0.026 * Math.sin(u * Math.PI * 8.0) * Math.sin(u * Math.PI);
-    const ridgeUndul = 0.011 * Math.sin(u * Math.PI * 18.0) * Math.sin(u * Math.PI);
+    // 역경사(급하강 후 재상승)나 50° 절벽 구간이 생기지 않도록 단조 하강 범위 내로 완만하게 조정
+    const steepPitch = -0.012 * Math.sin(u * Math.PI * 4.0) * Math.sin(u * Math.PI);
+    const ridgeUndul = 0.004 * Math.sin(u * Math.PI * 10.0) * Math.sin(u * Math.PI);
     const s = Math.max(0, Math.min(1, u + steepPitch + ridgeUndul));
     return yTop + (yBot - yTop) * s;
   }
@@ -521,7 +598,7 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
     const t = Math.max(0, Math.min(1, (x0 - wx) / (x0 - x1)));
     const y0 = getTrailBaseY(BRANCH_JUNCTION_Z);
     const y1 = getSeonjaryeongHeight(x1, BRANCH_JUNCTION_Z);
-    const undul = Math.sin(t * Math.PI * 5.0) * 4.8 * Math.sin(t * Math.PI);
+    const undul = Math.sin(t * Math.PI * 3.0) * 2.8 * Math.sin(t * Math.PI);
     return y0 + (y1 - y0) * t + undul;
   }
   function getBranchSurfaceHeight(wx, wz) {
@@ -548,14 +625,16 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
     // 1,157m 갈림길 ~ 솔바람령 연결 능선 구간 확인 및 양끝 부드러운 블렌딩
     const bx0 = getBranchStartX();
     const bx1 = getBranchEndX();
-    if (wx <= bx0 + 4.0 && wx >= bx1 - 12.0) {
+    const mainTrailX = getTrailCenterX(wz);
+    const westOfMain = mainTrailX - wx; // 주 등산로 중심선보다 서쪽(-X)으로 벗어난 거리
+    if (westOfMain > 2.2 && wx >= bx1 - 12.0) {
       const bcz = getBranchCenterZ(wx);
       const bdz = Math.abs(wz - bcz);
       if (bdz < 46.0) {
         let bh = getBranchSurfaceHeight(wx, wz);
-        // 주 등산로 갈림길 접속부 (wx = bx0에서 정확히 1.0으로 일치)
-        if (wx > bx0 - 16.0) {
-          const t = Math.max(0, Math.min(1, (wx - (bx0 - 16.0)) / 16.0));
+        // 주 등산로 노면(westOfMain <= 2.2)을 침범해 움푹 꺼뜨리지 않고, 서쪽 2.2m~18.2m 구간에서만 부드럽게 접속
+        if (westOfMain < 18.2) {
+          const t = Math.max(0, Math.min(1, (18.2 - westOfMain) / 16.0));
           const b = t * t * (3 - 2 * t);
           bh = bh * (1 - b) + getTrailSurfaceHeight(wx, wz) * b;
         }
@@ -1754,9 +1833,9 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
           }
 
           // Crisp East Sea horizon line: retain deep marine blue right up to the horizon edge
-          float horizonBand = smoothstep(3200.0, 19500.0, camDist);
-          vec3 horizonSeaCol = mix(uDeepColor * 1.08, uHorizonColor * 0.84, uHorizonHaze);
-          waterCol = mix(waterCol, horizonSeaCol, horizonBand * 0.68);
+          float horizonBand = smoothstep(3800.0, 24000.0, camDist);
+          vec3 horizonSeaCol = mix(uDeepColor * 1.08, uHorizonColor * 0.88, uHorizonHaze);
+          waterCol = mix(waterCol, horizonSeaCol, horizonBand * 0.78);
 
           float edgeAlpha = smoothstep(0.0, 1.2, shoreDist);
           gl_FragColor = vec4(waterCol, mix(0.78, 1.0, edgeAlpha));
@@ -1764,10 +1843,10 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
       `
     });
 
-    const oceanGeo = new THREE.PlaneGeometry(46000, 24000, 200, 200);
+    const oceanGeo = new THREE.PlaneGeometry(68000, 40000, 220, 220);
     oceanGeo.rotateX(-Math.PI / 2);
     const oceanMesh = new THREE.Mesh(oceanGeo, oceanMat);
-    oceanMesh.position.set(BEACH_CENTER.x, OCEAN_LEVEL, BEACH_CENTER.z + 11400);
+    oceanMesh.position.set(BEACH_CENTER.x, OCEAN_LEVEL, BEACH_CENTER.z + 18800);
     scene.add(oceanMesh);
   }
 
@@ -1801,6 +1880,7 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
     const needleMat = new THREE.MeshStandardMaterial({
       color: 0xcfe0c5, map: texPineNeedle, alphaTest: 0.32, side: THREE.DoubleSide, roughness: 0.86
     });
+    alpineFrostMats.push({ mat: needleMat, origHex: 0xcfe0c5, snowHex: 0xf0f7ff });
     const tierSpecs = [
       { cx: 0.0, cy: 1.00, cz: 0.0,  size: 2.15 },
       { cx: 0.56, cy: 0.82, cz: 0.26, size: 1.85 },
@@ -1808,6 +1888,10 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
       { cx: 0.20, cy: 0.64, cz: -0.48, size: 1.72 },
       { cx: -0.34, cy: 0.58, cz: 0.44, size: 1.65 }
     ];
+    const frostClusterG = new THREE.Group();
+    const frostMat = new THREE.MeshStandardMaterial({
+      color: 0xf4f9ff, map: texSnowAlbedo, emissive: 0x3b5875, emissiveIntensity: 0.14, roughness: 0.56
+    });
     tierSpecs.forEach(({ cx, cy, cz, size }, idx) => {
       const clump = new THREE.Group();
       const s = size * scale;
@@ -1821,7 +1905,18 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
       }
       clump.position.set(leanX + cx * scale, trunkH * cy, leanZ + cz * scale);
       g.add(clump);
+
+      // ⑤ 설경 시 가지 상단에 피어나는 눈꽃(상고대) 덩어리
+      if (idx < 4) {
+        const fCap = new THREE.Mesh(new THREE.IcosahedronGeometry(s * 0.30, 1), frostMat);
+        fCap.scale.set(1.25, 0.36, 1.15);
+        fCap.position.set(leanX + cx * scale, trunkH * cy + s * 0.16, leanZ + cz * scale);
+        frostClusterG.add(fCap);
+      }
     });
+    frostClusterG.visible = false;
+    g.add(frostClusterG);
+    hoarfrostGroups.push(frostClusterG);
 
     g.position.set(x, y - 0.18, z);
     g.rotation.y = Math.random() * Math.PI * 2;
@@ -1836,6 +1931,7 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
     const shrubMat = new THREE.MeshStandardMaterial({
       color: 0xbfd4b2, map: texPineNeedle, alphaTest: 0.34, side: THREE.DoubleSide, roughness: 0.88
     });
+    alpineFrostMats.push({ mat: shrubMat, origHex: 0xbfd4b2, snowHex: 0xecf5ff });
     for (let i = 0; i < 4; i++) {
       const s = (0.95 + Math.random() * 0.45) * scale;
       const card = new THREE.Mesh(new THREE.PlaneGeometry(s, s * 0.72), shrubMat);
@@ -1851,22 +1947,48 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
   }
 
   function buildDeadAlpineTree(x, y, z, scale = 1.0) {
-    // 설악산 고산 능선 특유의 풍화된 고사목(枯死木)
+    // 설악산 고산 능선 특유의 풍화된 고사목(枯死木) + ⑤ 설경 상고대(서리꽃)
     const g = new THREE.Group();
     const mat = new THREE.MeshStandardMaterial({ color: 0x9c9489, roughness: 0.92 });
+    const frostMat = new THREE.MeshStandardMaterial({
+      color: 0xf4f9ff, map: texSnowAlbedo, emissive: 0x476a8c, emissiveIntensity: 0.18, roughness: 0.52
+    });
+    const frostG = new THREE.Group();
+    frostG.visible = false;
+
     const main = new THREE.Mesh(new THREE.CylinderGeometry(0.08 * scale, 0.20 * scale, 3.2 * scale, 6), mat);
     main.position.y = 1.5 * scale;
     main.rotation.z = 0.18;
     main.castShadow = true;
     g.add(main);
+
+    const mainFrost = new THREE.Mesh(new THREE.CylinderGeometry(0.11 * scale, 0.17 * scale, 2.7 * scale, 6), frostMat);
+    mainFrost.position.set(-0.05 * scale, 1.72 * scale, 0);
+    mainFrost.rotation.z = 0.18;
+    frostG.add(mainFrost);
+
     for (let i = 0; i < 3; i++) {
       const br = new THREE.Mesh(new THREE.CylinderGeometry(0.025 * scale, 0.07 * scale, 1.45 * scale, 5), mat);
-      br.position.set((i - 1) * 0.28 * scale, (1.7 + i * 0.5) * scale, (i % 2 === 0 ? 0.2 : -0.2) * scale);
-      br.rotation.z = (i % 2 === 0 ? 1 : -1) * (0.65 + i * 0.15);
+      const bx = (i - 1) * 0.28 * scale;
+      const by = (1.7 + i * 0.5) * scale;
+      const bz = (i % 2 === 0 ? 0.2 : -0.2) * scale;
+      const rz = (i % 2 === 0 ? 1 : -1) * (0.65 + i * 0.15);
+      br.position.set(bx, by, bz);
+      br.rotation.z = rz;
       br.rotation.x = 0.3;
       br.castShadow = true;
       g.add(br);
+
+      // 고사목 가지마다 피어나는 하얀 상고대 서리꽃 결정
+      const brFrost = new THREE.Mesh(new THREE.IcosahedronGeometry(0.24 * scale, 1), frostMat);
+      brFrost.scale.set(1.45, 0.52, 0.85);
+      brFrost.position.set(bx - Math.sin(rz) * 0.38 * scale, by + Math.cos(rz) * 0.34 * scale, bz + 0.08 * scale);
+      brFrost.rotation.z = rz * 0.6;
+      frostG.add(brFrost);
     }
+    g.add(frostG);
+    hoarfrostGroups.push(frostG);
+
     g.position.set(x, y - 0.1, z);
     g.rotation.y = Math.random() * Math.PI * 2;
     scene.add(g);
@@ -1943,6 +2065,7 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
       vertexColors: true, map: texGraniteAlbedo, normalMap: texGraniteNormal, roughnessMap: texGraniteRoughness,
       normalScale: new THREE.Vector2(1.15, 1.15), roughness: 0.92, metalness: 0.03
     });
+    applyCloudShadowShader(summitMat, 0.95);
     const summitMesh = new THREE.Mesh(sGeo, summitMat);
     summitMesh.receiveShadow = true;
     summitMesh.userData = {
@@ -2020,10 +2143,10 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
       const dist = 2.8 + hash2D(i * 3.1, 6.2) * 21.0;
       const sx = Math.cos(a) * dist, sz = Math.sin(a) * dist;
       const sy = getSummitMeshY(sx, sz);
-      const sc = 0.55 + hash2D(i, 4.9) * 1.35;
-      scDummy.position.set(sx, sy - 0.015 * sc, sz);
+      const sc = 0.65 + hash2D(i, 4.9) * 1.45;
+      scDummy.position.set(sx, sy + 0.02 * sc, sz);
       scDummy.rotation.set(hash2D(i, 1.1) * 3, hash2D(i, 2.2) * 6.28, hash2D(i, 3.3) * 3);
-      scDummy.scale.set(sc * 1.2, sc * 0.55, sc * 0.95);
+      scDummy.scale.set(sc * 1.2, sc * 0.65, sc * 0.95);
       scDummy.updateMatrix();
       screeInst.setMatrixAt(i, scDummy.matrix);
     }
@@ -2031,79 +2154,81 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
     screeInst.receiveShadow = true;
     scene.add(screeInst);
 
-    // 정상 곳곳의 3D 바람결 눈더미(설릉 46개)
-    for (let i = 0; i < 46; i++) {
-      const ang = hash2D(i * 4.7, 2.9) * Math.PI * 2;
-      const dist = 4.2 + Math.sqrt(hash2D(i * 2.3, 7.1)) * 20.5;
-      const sx = Math.cos(ang) * dist, sz = Math.sin(ang) * dist;
-      if (Math.hypot(sx - 2.4, sz + 2.2) < 2.2) continue;
-      if (Math.hypot(sx - 0.4, sz - 12.2) < 3.6) continue;
-      const sy = getSummitMeshY(sx, sz);
-      const rad = 1.25 + hash2D(i, 5.1) * 2.3;
-      const h = 0.24 + hash2D(i, 8.7) * 0.48;
-      const drift = new THREE.Mesh(new THREE.SphereGeometry(rad, 10, 7), snowCapMat);
-      drift.scale.set(1.45, h / rad, 0.85);
-      drift.position.set(sx, sy - h * 0.08, sz);
-      drift.rotation.y = 0.4 + hash2D(i, 3.3) * 1.2;
-      drift.receiveShadow = true;
-      summitSnowGroup.add(drift);
-    }
-
-    // 3) Sculpted 3D Seoraksan Surrounding Massifs (고해상도 3D 암릉 산괴 + 톱니 화강암 첨봉 + 수목한계선 침엽수림)
+    // 3) Sculpted 3D Seoraksan Surrounding Massifs (운해봉보다 낮은 실제 고산 암릉 산괴 8개소 + 곡선 주능선·지릉·절리 화강암)
+    // 운해봉 정상(y = 0)이 확실한 최고봉이 되도록 모든 주변 봉우리 최고 고도를 y = -22m ~ -86m 아래로 엄격 정규화
     const massifSpecs = [
-      { cx: -260, cz: -210, w: 400, d: 340, peakH: 805, baseY: OCEAN_LEVEL - 40, rot: 0.35, seed: 1.2, hasSpires: true },  // 서북 주능선봉
-      { cx: 10,   cz: -360, w: 560, d: 380, peakH: 875, baseY: OCEAN_LEVEL - 40, rot: 0.05, seed: 4.7, hasSpires: true },  // 중앙 톱니 암릉(공룡릉 스타일)
-      { cx: 295,  cz: -185, w: 400, d: 320, peakH: 800, baseY: OCEAN_LEVEL - 40, rot: -0.45, seed: 8.3, hasSpires: true }, // 동북 화강암봉
-      { cx: -365, cz: 35,   w: 380, d: 350, peakH: 770, baseY: OCEAN_LEVEL - 40, rot: 1.15, seed: 12.1, hasSpires: false },// 서쪽 능선
-      { cx: 375,  cz: 65,   w: 360, d: 320, peakH: 750, baseY: OCEAN_LEVEL - 40, rot: -1.10, seed: 15.6, hasSpires: false },// 동남 암릉
-      { cx: -215, cz: -510, w: 580, d: 400, peakH: 910, baseY: OCEAN_LEVEL - 40, rot: 0.22, seed: 21.4, hasSpires: true }, // 북쪽 대산괴
-      { cx: 245,  cz: -460, w: 520, d: 360, peakH: 865, baseY: OCEAN_LEVEL - 40, rot: -0.28, seed: 27.9, hasSpires: true },// 북동 고봉
-      { cx: -480, cz: -270, w: 460, d: 360, peakH: 825, baseY: OCEAN_LEVEL - 40, rot: 0.62, seed: 33.5, hasSpires: false } // 원경 서북봉
+      { cx: -275, cz: -225, w: 460, d: 340, maxWorldY: -26, baseY: OCEAN_LEVEL - 40, rot: 0.42,  seed: 1.2,  hasSpires: true,  ridgeCurve: 0.24 }, // 서북 주능선봉 (기상 레이더)
+      { cx: 12,   cz: -390, w: 660, d: 380, maxWorldY: -22, baseY: OCEAN_LEVEL - 40, rot: 0.06,  seed: 4.7,  hasSpires: true,  ridgeCurve: -0.28 },// 중앙 공룡능선형 톱니 암릉
+      { cx: 315,  cz: -205, w: 450, d: 330, maxWorldY: -34, baseY: OCEAN_LEVEL - 40, rot: -0.48, seed: 8.3,  hasSpires: true,  ridgeCurve: 0.20 }, // 동북 화강암 협곡봉 (실폭포)
+      { cx: -395, cz: 40,   w: 430, d: 350, maxWorldY: -48, baseY: OCEAN_LEVEL - 40, rot: 1.18,  seed: 12.1, hasSpires: false, ridgeCurve: -0.18 },// 서쪽 장능선
+      { cx: 405,  cz: 70,   w: 420, d: 320, maxWorldY: -62, baseY: OCEAN_LEVEL - 40, rot: -1.12, seed: 15.6, hasSpires: false, ridgeCurve: 0.22 }, // 동남 해안 암릉
+      { cx: -245, cz: -560, w: 640, d: 420, maxWorldY: -32, baseY: OCEAN_LEVEL - 40, rot: 0.24,  seed: 21.4, hasSpires: true,  ridgeCurve: 0.30 }, // 북쪽 대산괴
+      { cx: 280,  cz: -510, w: 580, d: 380, maxWorldY: -40, baseY: OCEAN_LEVEL - 40, rot: -0.30, seed: 27.9, hasSpires: true,  ridgeCurve: -0.24 },// 북동 고봉 능선
+      { cx: -520, cz: -290, w: 510, d: 370, maxWorldY: -54, baseY: OCEAN_LEVEL - 40, rot: 0.65,  seed: 33.5, hasSpires: false, ridgeCurve: 0.16 }  // 원경 서북봉
     ];
     const massifTreeMatrices = [];
     const massifTreeDummy = new THREE.Object3D();
     const spireMat = new THREE.MeshStandardMaterial({
-      color: 0x9fa8b3, map: texGraniteAlbedo, normalMap: texGraniteNormal, roughnessMap: texGraniteRoughness,
-      normalScale: new THREE.Vector2(1.45, 1.45), roughness: 0.88, metalness: 0.05
+      color: 0xa4adb8, map: texGraniteAlbedo, normalMap: texGraniteNormal, roughnessMap: texGraniteRoughness,
+      normalScale: new THREE.Vector2(1.5, 1.5), roughness: 0.88, metalness: 0.05
     });
     const cAutumn = new THREE.Color();
-    const cStreak = new THREE.Color(0x2d333b);
+    const cStreak = new THREE.Color(0x28303a);
+    const cGraniteLit = new THREE.Color(0xcbd3dc);
 
     massifSpecs.forEach((spec, mIdx) => {
-      const mGeo = new THREE.PlaneGeometry(spec.w, spec.d, 84, 64);
+      const segU = 96, segV = 72;
+      const mGeo = new THREE.PlaneGeometry(spec.w, spec.d, segU, segV);
       mGeo.rotateX(-Math.PI / 2);
       const mp = mGeo.attributes.position;
       const mCols = new Float32Array(mp.count * 3);
       const mSnowCols = new Float32Array(mp.count * 3);
+      const rawHeights = new Float32Array(mp.count);
       const cosR = Math.cos(spec.rot), sinR = Math.sin(spec.rot);
-      let highestLocal = { x: 0, y: 0, z: 0 };
+      let maxRawH = 0.001;
 
+      // 1단계: 둥근 언덕 대신 S자로 휘어지는 칼능선(주능선) + 좌우로 뻗은 지릉(Spur Ridges)과 깊은 침식 계곡 생성
       for (let i = 0; i < mp.count; i++) {
         const lx = mp.getX(i), lz = mp.getZ(i);
-        const nx = lx / (spec.w * 0.5);
-        const nz = lz / (spec.d * 0.5);
-        const radial = Math.min(1, Math.hypot(nx, nz));
-        const falloff = Math.pow(Math.max(0, 1 - radial * radial), 1.28);
+        const nx = lx / (spec.w * 0.5); // -1 ~ +1 (능선 길이축)
+        const nz = lz / (spec.d * 0.5); // -1 ~ +1 (능선 횡단축)
 
-        // 도메인 워핑 기반 다중 암릉 + 날카로운 화강암 첨봉 + 계단식 지층 절리
-        const warpX = fbm(lx * 0.0055 + spec.seed, lz * 0.0055 - spec.seed, 2) * 38.0;
-        const warpZ = fbm(lx * 0.0055 - spec.seed, lz * 0.0055 + spec.seed, 2) * 38.0;
-        const ridge = ridgedFbm((lx + warpX) * 0.0082 + spec.seed, (lz + warpZ) * 0.0082 - spec.seed, 4);
-        const sharpCrest = Math.pow(ridge, 1.45) * 1.12;
-        const crag = fbm(lx * 0.026 - spec.seed, lz * 0.026 + spec.seed, 3) * 28.0;
-        const microCrag = ridgedFbm(lx * 0.048 + spec.seed * 2.1, lz * 0.048 - spec.seed, 2) * 11.5;
+        // 곡선 주능선 척추(Spine)에서의 거리 계산
+        const spineZ = Math.sin(nx * Math.PI * 1.1 + spec.seed) * spec.ridgeCurve;
+        const distFromSpine = Math.abs(nz - spineZ);
+        const endTaper = Math.pow(Math.max(0, 1 - nx * nx), 0.72);
+        const crossProfile = Math.exp(-Math.pow(distFromSpine * 2.15, 1.55));
+        const edgeFade = Math.pow(Math.max(0, 1 - Math.min(1, Math.hypot(nx * 0.96, nz * 0.96))), 0.65);
 
-        // 방사형 깊은 침식 골짜기(Erosion Gullies)
-        const ang = Math.atan2(lz, lx);
-        const gully = Math.pow(Math.abs(fbm(ang * 4.4 + spec.seed, radial * 4.8, 3)), 0.82) * 38 * radial * falloff;
-        const rawH = falloff * (spec.peakH * (0.34 + sharpCrest * 0.88) + crag + microCrag) - gully;
-        // 암반 지층 테라스 미세 단차
-        const strata = Math.sin(rawH * 0.065) * 2.4 * falloff;
-        const h = Math.max(0, rawH + strata);
+        // 주능선에서 좌우로 갈라지는 지릉(Spurs)과 V자 침식 골짜기(Erosion Gullies)
+        const spurWave = 0.5 + 0.5 * Math.cos(nx * 13.5 + distFromSpine * 4.2 + spec.seed * 2.0);
+        const spurSupport = Math.pow(spurWave, 1.6) * Math.exp(-distFromSpine * 1.8) * 0.28;
+
+        // 도메인 워핑 + 날카로운 화강암 암릉 노이즈
+        const warpX = fbm(lx * 0.0052 + spec.seed, lz * 0.0052 - spec.seed, 2) * 34.0;
+        const warpZ = fbm(lx * 0.0052 - spec.seed, lz * 0.0052 + spec.seed, 2) * 34.0;
+        const ridge = ridgedFbm((lx + warpX) * 0.0086 + spec.seed, (lz + warpZ) * 0.0086 - spec.seed, 4);
+        const sharpCrest = Math.pow(ridge, 1.52);
+        const crag = fbm(lx * 0.025 - spec.seed, lz * 0.025 + spec.seed, 3) * 0.08;
+        const microCrag = ridgedFbm(lx * 0.052 + spec.seed * 1.7, lz * 0.052 - spec.seed, 2) * 0.045;
+        const gully = Math.pow(Math.abs(fbm(nx * 7.5 + spec.seed, nz * 5.5 - spec.seed, 3)), 0.85) * 0.18 * distFromSpine;
+
+        const baseEnvelope = (crossProfile + spurSupport) * endTaper * edgeFade;
+        const raw = Math.max(0, baseEnvelope * (0.48 + sharpCrest * 0.68 + crag + microCrag) - gully * endTaper * edgeFade);
+        rawHeights[i] = raw;
+        if (raw > maxRawH) maxRawH = raw;
+      }
+
+      // 2단계: 실제 최고점이 정확히 spec.maxWorldY(운해봉 0m보다 낮음)에 안착하도록 높이 정규화
+      const targetPeakH = spec.maxWorldY - spec.baseY;
+      let highestLocal = { x: 0, y: 0, z: 0 };
+      for (let i = 0; i < mp.count; i++) {
+        const normH = rawHeights[i] / maxRawH;
+        const strata = Math.sin(normH * 28.0) * 1.8 * Math.min(1, normH * 3.0);
+        const h = Math.max(0, normH * targetPeakH + strata);
         mp.setY(i, h);
-
         if (h > highestLocal.y) {
-          highestLocal = { x: lx, y: h, z: lz };
+          highestLocal = { x: mp.getX(i), y: h, z: mp.getZ(i) };
         }
       }
       mGeo.computeVertexNormals();
@@ -2112,39 +2237,43 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
       for (let i = 0; i < mp.count; i++) {
         const lx = mp.getX(i), vy = mp.getY(i), lz = mp.getZ(i);
         const ny = mn.getY(i);
-        const hNorm = Math.max(0, Math.min(1, vy / spec.peakH));
-        const nPatch = fbm(lx * 0.02 + spec.seed, lz * 0.02 - spec.seed, 2) * 0.5 + 0.5;
-        const streakNoise = ridgedFbm(lx * 0.09 + spec.seed, vy * 0.015, 2);
+        const hNorm = Math.max(0, Math.min(1, vy / targetPeakH));
+        const nPatch = fbm(lx * 0.022 + spec.seed, lz * 0.022 - spec.seed, 2) * 0.5 + 0.5;
+        const streakNoise = ridgedFbm(lx * 0.095 + spec.seed, vy * 0.018, 2);
 
-        // 고도별 생태계: 깊은 상록 침엽수림 -> 아고산 단풍/올리브 관목대 -> 노출 화강암 암봉
-        cForest.setRGB(0.13 + nPatch * 0.07, 0.22 + nPatch * 0.09, 0.15 + nPatch * 0.05);
-        cAutumn.setRGB(0.36 + nPatch * 0.14, 0.34 + nPatch * 0.09, 0.20 + nPatch * 0.05);
-        cRock.setRGB(0.50 + hNorm * 0.22 + nPatch * 0.06, 0.51 + hNorm * 0.20 + nPatch * 0.05, 0.53 + hNorm * 0.18 + nPatch * 0.04);
+        // 한국 고산 생태계: 깊은 상록 침엽수 계곡 -> 아고산 단풍·관목대 -> 설악산풍 은회색 화강암 절벽
+        cForest.setRGB(0.11 + nPatch * 0.06, 0.19 + nPatch * 0.08, 0.13 + nPatch * 0.04);
+        cAutumn.setRGB(0.35 + nPatch * 0.13, 0.31 + nPatch * 0.09, 0.18 + nPatch * 0.05);
+        cRock.setRGB(0.50 + hNorm * 0.21 + nPatch * 0.05, 0.51 + hNorm * 0.20 + nPatch * 0.05, 0.54 + hNorm * 0.19 + nPatch * 0.04);
 
-        const subalpineBand = Math.max(0, Math.min(1, (hNorm - 0.42) / 0.26)) * (1.0 - Math.max(0, (hNorm - 0.72) / 0.22));
-        const rockMix = Math.max(0, Math.min(1, (0.76 - ny) * 2.85 + Math.max(0, hNorm - 0.52) * 1.45));
+        const subalpineBand = Math.max(0, Math.min(1, (hNorm - 0.44) / 0.24)) * (1.0 - Math.max(0, (hNorm - 0.74) / 0.20));
+        const rockMix = Math.max(0, Math.min(1, (0.78 - ny) * 3.0 + Math.max(0, hNorm - 0.54) * 1.48));
 
-        tmpC.copy(cForest).lerp(cAutumn, subalpineBand * 0.65).lerp(cRock, rockMix);
-        // 화강암 절벽의 수직 풍화 줄무늬(Water Runoff Streaks) 및 협곡 음영
-        if (ny < 0.68 && hNorm > 0.35) {
-          tmpC.lerp(cStreak, Math.max(0, (streakNoise - 0.55) * 0.85));
+        tmpC.copy(cForest).lerp(cAutumn, subalpineBand * 0.62).lerp(cRock, rockMix);
+        // 능선 최상단 화강암 풍화 밝은 톤 + 절벽 수직 빗물 풍화 줄무늬 + 골짜기 음영(AO)
+        if (hNorm > 0.78 && ny < 0.85) {
+          tmpC.lerp(cGraniteLit, (hNorm - 0.78) * 1.45);
         }
-        if (ny < 0.55) tmpC.multiplyScalar(0.78 + ny * 0.32);
+        if (ny < 0.70 && hNorm > 0.32) {
+          tmpC.lerp(cStreak, Math.max(0, (streakNoise - 0.52) * 0.92));
+        }
+        const valleyAO = 0.62 + 0.38 * Math.min(1, hNorm * 1.65);
+        tmpC.multiplyScalar(valleyAO * (ny < 0.56 ? (0.76 + ny * 0.36) : 1.0));
 
         mCols[i * 3] = tmpC.r; mCols[i * 3 + 1] = tmpC.g; mCols[i * 3 + 2] = tmpC.b;
 
-        const mSnow = Math.max(0, Math.min(1, (ny - 0.40) * 1.95 + hNorm * 0.50));
+        const mSnow = Math.max(0, Math.min(1, (ny - 0.38) * 1.95 + hNorm * 0.52));
         mSnowCols[i * 3] = tmpC.r * (1 - mSnow) + 0.91 * mSnow;
         mSnowCols[i * 3 + 1] = tmpC.g * (1 - mSnow) + 0.94 * mSnow;
         mSnowCols[i * 3 + 2] = tmpC.b * (1 - mSnow) + 0.98 * mSnow;
 
-        // 가까운 산괴(mIdx < 5)의 수목한계선 아래 완경사 사면에 침엽수림 군락 좌표 수집
-        if (mIdx < 5 && ny > 0.66 && hNorm > 0.36 && hNorm < 0.74 && hash2D(lx * 0.7 + mIdx, lz * 0.7) > 0.84) {
+        // 가까운 산괴(mIdx < 5)의 수목한계선 아래 사면에 침엽수림 군락 밀집 배치
+        if (mIdx < 5 && ny > 0.64 && hNorm > 0.32 && hNorm < 0.74 && hash2D(lx * 0.73 + mIdx, lz * 0.73) > 0.82) {
           const wx = spec.cx + lx * cosR + lz * sinR;
           const wz = spec.cz - lx * sinR + lz * cosR;
           const wy = spec.baseY + vy;
-          const sc = 3.2 + hash2D(lx, lz) * 3.8;
-          massifTreeDummy.position.set(wx, wy + sc * 0.55, wz);
+          const sc = 3.0 + hash2D(lx, lz) * 3.4;
+          massifTreeDummy.position.set(wx, wy + sc * 0.45, wz);
           massifTreeDummy.rotation.set(0, hash2D(lz, lx) * 6.28, 0);
           massifTreeDummy.scale.set(sc, sc * 1.15, sc);
           massifTreeDummy.updateMatrix();
@@ -2155,20 +2284,21 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
 
       const massif = new THREE.Mesh(mGeo, new THREE.MeshStandardMaterial({
         vertexColors: true, normalMap: texGraniteNormal, roughnessMap: texGraniteRoughness,
-        normalScale: new THREE.Vector2(1.45, 1.45), roughness: 0.92
+        normalScale: new THREE.Vector2(1.55, 1.55), roughness: 0.92
       }));
+      applyCloudShadowShader(massif.material, 1.05);
       massif.position.set(spec.cx, spec.baseY, spec.cz);
       massif.rotation.y = spec.rot;
-      massif.userData = { isMountainRange: true, _origColors: mCols, _snowColors: mSnowCols };
+      massif.userData = { isMountainRange: true, rangeTier: 0, _origColors: mCols, _snowColors: mSnowCols };
       scene.add(massif);
 
-      // 산괴 메쉬의 정확한 로컬 높이 보간 함수 (첨봉·폭포가 산맥 표면에 정확히 밀착되도록)
+      // 산괴 메쉬의 정확한 로컬 높이 보간 함수 (화강암 암봉·폭포가 산맥 표면에 정확히 밀착되도록)
       const getMassifLocalY = (lx, lz) => {
-        const u = Math.max(0, Math.min(0.9999, (lx + spec.w * 0.5) / spec.w)) * 84;
-        const v = Math.max(0, Math.min(0.9999, (lz + spec.d * 0.5) / spec.d)) * 64;
+        const u = Math.max(0, Math.min(0.9999, (lx + spec.w * 0.5) / spec.w)) * segU;
+        const v = Math.max(0, Math.min(0.9999, (lz + spec.d * 0.5) / spec.d)) * segV;
         const ix = Math.floor(u), iz = Math.floor(v);
         const fx = u - ix, fz = v - iz;
-        const stride = 85;
+        const stride = segU + 1;
         const y00 = mp.getY(iz * stride + ix);
         const y10 = mp.getY(iz * stride + ix + 1);
         const y01 = mp.getY((iz + 1) * stride + ix);
@@ -2176,28 +2306,27 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
         return (y00 + (y10 - y00) * fx) * (1 - fz) + (y01 + (y11 - y01) * fx) * fz;
       };
 
-      // 주요 암릉 산괴 정상부에 날카로운 3D 화강암 기암·첨봉(Granite Spires) 배치
+      // 주요 암릉 주능선(Spine)을 따라 군집으로 솟은 화강암 기암·암봉(Granite Tors) 배치 (운해봉보다 낮게 엄격 제한)
       if (spec.hasSpires) {
-        const spireCount = mIdx === 1 ? 9 : 5;
+        const spireCount = mIdx === 1 ? 11 : 6;
         for (let sp = 0; sp < spireCount; sp++) {
-          const frac = (sp / Math.max(1, spireCount - 1)) - 0.5;
-          let slx = highestLocal.x + frac * spec.w * 0.34 + (hash2D(sp, spec.seed) - 0.5) * 20;
-          let slz = highestLocal.z + (hash2D(spec.seed, sp * 3.1) - 0.5) * 30;
-          let localY = getMassifLocalY(slx, slz);
-          if (localY < spec.peakH * 0.45) {
-            slx = (slx + highestLocal.x) * 0.5;
-            slz = (slz + highestLocal.z) * 0.5;
-            localY = getMassifLocalY(slx, slz);
-          }
+          const nx = ((sp / Math.max(1, spireCount - 1)) - 0.5) * 0.72;
+          const slx = nx * (spec.w * 0.5) + (hash2D(sp, spec.seed) - 0.5) * 14;
+          const spineZ = Math.sin(nx * Math.PI * 1.1 + spec.seed) * spec.ridgeCurve * (spec.d * 0.5);
+          const slz = spineZ + (hash2D(spec.seed, sp * 3.1) - 0.5) * 16;
+          const localY = getMassifLocalY(slx, slz);
+          if (localY < targetPeakH * 0.55) continue;
+
           const wx = spec.cx + slx * cosR + slz * sinR;
           const wz = spec.cz - slx * sinR + slz * cosR;
-          const rad = 11 + hash2D(sp * 2.3, spec.seed) * 14;
-          const sh = 22 + hash2D(spec.seed, sp * 5.7) * 32;
+          const rad = 8.5 + hash2D(sp * 2.3, spec.seed) * 10.5;
+          const sh = 14.0 + hash2D(spec.seed, sp * 5.7) * 18.0;
+          // 암봉 꼭대기가 절대 운해봉(y=0)에 근접하지 않도록 상한(-16m) 적용
+          const worldY = Math.min(-16.0 - sh * 0.55, spec.baseY + localY - sh * 0.42);
           const spire = new THREE.Mesh(createRealisticRockGeo(rad, 1), spireMat);
-          spire.scale.set(0.85, sh / rad, 0.78);
-          // 첨봉 하단이 산괴 암반 속으로 깊게 박히도록 배치해 허공 부유 완전 차단
-          spire.position.set(wx, spec.baseY + localY - sh * 0.38, wz);
-          spire.rotation.set((hash2D(sp, 1.2) - 0.5) * 0.22, hash2D(sp, 4.5) * 6.28, (hash2D(sp, 7.8) - 0.5) * 0.22);
+          spire.scale.set(0.92, sh / rad, 0.76);
+          spire.position.set(wx, worldY, wz);
+          spire.rotation.set((hash2D(sp, 1.2) - 0.5) * 0.18, hash2D(sp, 4.5) * 6.28, (hash2D(sp, 7.8) - 0.5) * 0.18);
           scene.add(spire);
         }
       }
@@ -2209,46 +2338,46 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
         const oy = spec.baseY + highestLocal.y;
         const obsG = new THREE.Group();
         const obsTower = new THREE.Mesh(
-          new THREE.CylinderGeometry(3.2, 4.4, 9.5, 10),
+          new THREE.CylinderGeometry(2.8, 3.8, 8.2, 10),
           new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.75 })
         );
-        obsTower.position.y = 4.5;
+        obsTower.position.y = 4.0;
         const obsDome = new THREE.Mesh(
-          new THREE.SphereGeometry(4.6, 14, 12),
+          new THREE.SphereGeometry(4.0, 14, 12),
           new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.35, metalness: 0.15 })
         );
-        obsDome.position.y = 11.2;
+        obsDome.position.y = 9.6;
         const obsBeaconMat = new THREE.MeshStandardMaterial({
           color: 0xff2a2a, emissive: 0xff1e1e, emissiveIntensity: 0.3, roughness: 0.2
         });
-        const obsBeacon = new THREE.Mesh(new THREE.SphereGeometry(0.65, 8, 8), obsBeaconMat);
-        obsBeacon.position.y = 16.4;
+        const obsBeacon = new THREE.Mesh(new THREE.SphereGeometry(0.58, 8, 8), obsBeaconMat);
+        obsBeacon.position.y = 14.2;
         const obsGlow = new THREE.Sprite(new THREE.SpriteMaterial({
           map: texSoftGlow, color: 0xff3b3b, transparent: true, opacity: 0.0,
           blending: THREE.AdditiveBlending, depthWrite: false
         }));
-        obsGlow.position.y = 16.4;
-        obsGlow.scale.set(16, 16, 1);
+        obsGlow.position.y = 14.2;
+        obsGlow.scale.set(15, 15, 1);
         obsG.add(obsTower, obsDome, obsBeacon, obsGlow);
-        obsG.position.set(ox, oy - 3.2, oz);
+        obsG.position.set(ox, oy - 3.0, oz);
         scene.add(obsG);
         turbineBeacons.push({ mat: obsBeaconMat, glow: obsGlow, phase: 2.4 });
       }
 
       // 동북 화강암봉(mIdx === 2) 암벽 협곡을 따라 흐르는 원경 실폭포 & 물안개
       if (mIdx === 2) {
-        const wflx = highestLocal.x - 32, wflz = highestLocal.z + 28;
+        const wflx = highestLocal.x - 28, wflz = highestLocal.z + 24;
         const wfly = getMassifLocalY(wflx, wflz);
         const wfx = spec.cx + wflx * cosR + wflz * sinR;
         const wfz = spec.cz - wflx * sinR + wflz * cosR;
         const wfMesh = new THREE.Mesh(
-          new THREE.PlaneGeometry(7.0, 115),
+          new THREE.PlaneGeometry(6.5, 105),
           new THREE.MeshBasicMaterial({
             color: 0xe0f2fe, map: texGodRay, transparent: true, opacity: 0.42,
             blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false
           })
         );
-        wfMesh.position.set(wfx, spec.baseY + wfly - 36, wfz);
+        wfMesh.position.set(wfx, spec.baseY + wfly - 34, wfz);
         wfMesh.rotation.set(-0.24, -0.82, 0.06);
         scene.add(wfMesh);
       }
@@ -2266,31 +2395,32 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
       massifForestInst.instanceMatrix.needsUpdate = true;
       scene.add(massifForestInst);
     }
-
-    // 4) True 3D Volumetric Baekdudaegan Mountain Ranges (4단 첩첩산중 백두대간 입체 산맥, 동해 +Z 122° 개방)
+    // 4) True 3D Volumetric Baekdudaegan Mountain Ranges (5단 첩첩산중 백두대간 입체 산맥 — 운해봉 1,708m 발아래로 끊김 없이 펼쳐지는 파노라마)
     const rangeTiers = [
-      { rIn: 540,  rOut: 960,  peakH: 745, baseY: OCEAN_LEVEL - 45, tint: 0x354a57, mist: 0.14, seed: 3.1 },
-      { rIn: 960,  rOut: 1520, peakH: 855, baseY: OCEAN_LEVEL - 45, tint: 0x455c72, mist: 0.30, seed: 9.7 },
-      { rIn: 1520, rOut: 2340, peakH: 950, baseY: OCEAN_LEVEL - 45, tint: 0x5c7592, mist: 0.48, seed: 17.3 },
-      { rIn: 2340, rOut: 3650, peakH: 1060, baseY: OCEAN_LEVEL - 45, tint: 0x738dac, mist: 0.68, seed: 29.1 }
+      { rIn: 560,  rOut: 1060, maxWorldY: -36,  baseY: OCEAN_LEVEL - 110, tint: 0x334856, mist: 0.16, seed: 3.1 },
+      { rIn: 1020, rOut: 1720, maxWorldY: -62,  baseY: OCEAN_LEVEL - 115, tint: 0x455d73, mist: 0.32, seed: 9.7 },
+      { rIn: 1650, rOut: 2750, maxWorldY: -94,  baseY: OCEAN_LEVEL - 120, tint: 0x5c7592, mist: 0.50, seed: 17.3 },
+      { rIn: 2650, rOut: 4550, maxWorldY: -128, baseY: OCEAN_LEVEL - 125, tint: 0x738dac, mist: 0.68, seed: 29.1 },
+      { rIn: 4350, rOut: 7800, maxWorldY: -168, baseY: OCEAN_LEVEL - 135, tint: 0x89a1bc, mist: 0.84, seed: 41.7 }
     ];
     rangeTiers.forEach((tier, tIdx) => {
-      const arcSegs = 156;
-      const radSegs = 22;
-      const thetaStart = Math.PI * 0.39;
-      const thetaLength = Math.PI * 1.22;
+      const arcSegs = 192;
+      const radSegs = 26;
+      const thetaStart = Math.PI * 0.28;
+      const thetaLength = Math.PI * 1.44;
       const vertCount = (arcSegs + 1) * (radSegs + 1);
       const positions = new Float32Array(vertCount * 3);
       const uvs = new Float32Array(vertCount * 2);
       const cols = new Float32Array(vertCount * 3);
       const rSnowCols = new Float32Array(vertCount * 3);
+      const rawArr = new Float32Array(vertCount);
       const indices = [];
+      let maxRaw = 0.001;
 
       for (let i = 0; i <= arcSegs; i++) {
         const u = i / arcSegs;
         const theta = thetaStart + u * thetaLength;
-        // 동해 해안선 양 끝으로 갈수록 해안 구릉으로 자연스럽게 낮아짐
-        const coastTaper = Math.pow(Math.sin(u * Math.PI), 0.60);
+        const coastTaper = Math.pow(Math.sin(u * Math.PI), 0.58);
         const sinT = Math.sin(theta), cosT = Math.cos(theta);
 
         for (let j = 0; j <= radSegs; j++) {
@@ -2298,40 +2428,48 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
           const r = tier.rIn + v * (tier.rOut - tier.rIn);
           const wx = sinT * r;
           const wz = cosT * r;
-          // 도메인 워핑 + 뾰족한 주봉 실루엣 + 깊은 V자 골짜기 침식
-          const bandProfile = Math.sin(v * Math.PI);
-          const wOff = fbm(wx * 0.0011 + tier.seed, wz * 0.0011 - tier.seed, 2) * 140.0;
-          const ridge = ridgedFbm((wx + wOff) * 0.0023 + tier.seed, (wz - wOff) * 0.0023 - tier.seed, 4);
-          const heroPeaks = Math.pow(ridge, 1.38) * 1.08;
-          const subRidge = ridgedFbm(wx * 0.0068 - tier.seed, wz * 0.0068 + tier.seed, 3) * 0.34;
-          const gully = Math.abs(fbm(theta * 22.0 + tier.seed, v * 4.2, 3)) * 0.30 * Math.sin(v * Math.PI);
-          let wy = tier.baseY + bandProfile * coastTaper * tier.peakH * Math.max(0.04, 0.25 + heroPeaks * 0.94 + subRidge - gully);
 
-          // 솔바람령 고원(SEONJARYEONG_CENTER) 주변은 산맥이 시야를 가로막지 않도록 부드럽게 낮춤
-          const dSeon = Math.hypot(wx - SEONJARYEONG_CENTER.x, wz - SEONJARYEONG_CENTER.z);
-          if (dSeon < 540) {
-            const sT = Math.max(0, Math.min(1, (dSeon - 240) / 300));
-            const sBlend = sT * sT * (3 - 2 * sT);
-            wy = (SEONJARYEONG_CENTER.y - 135) * (1 - sBlend) + wy * sBlend;
-          }
-          // 1,157m 갈림길 ~ 솔바람령 연결 능선 구간도 산맥에 가리지 않도록 낮춤
-          const bx0 = getBranchStartX(), bx1 = getBranchEndX();
-          if (wx <= bx0 + 35 && wx >= bx1 - 35) {
-            const bdz = Math.abs(wz - getBranchCenterZ(wx));
-            if (bdz < 120) {
-              const bT = Math.max(0, Math.min(1, (bdz - 45) / 75));
-              const bBlend = bT * bT * (3 - 2 * bT);
-              wy = Math.min(wy, (getBranchBaseY(wx) - 45) * (1 - bBlend) + wy * bBlend);
-            }
-          }
+          const bandProfile = Math.sin(v * Math.PI);
+          const wOff = fbm(wx * 0.0010 + tier.seed, wz * 0.0010 - tier.seed, 2) * 155.0;
+          const ridge = ridgedFbm((wx + wOff) * 0.0022 + tier.seed, (wz - wOff) * 0.0022 - tier.seed, 4);
+          const heroPeaks = Math.pow(ridge, 1.44) * 1.05;
+          const subRidge = ridgedFbm(wx * 0.0065 - tier.seed, wz * 0.0065 + tier.seed, 3) * 0.32;
+          const gully = Math.abs(fbm(theta * 24.0 + tier.seed, v * 4.5, 3)) * 0.30 * Math.sin(v * Math.PI);
+          const rawVal = bandProfile * coastTaper * Math.max(0.03, 0.22 + heroPeaks * 0.92 + subRidge - gully);
 
           const idx = i * (radSegs + 1) + j;
           positions[idx * 3] = wx;
-          positions[idx * 3 + 1] = wy;
           positions[idx * 3 + 2] = wz;
-          uvs[idx * 2] = u * 22.0;
+          rawArr[idx] = rawVal;
+          if (rawVal > maxRaw) maxRaw = rawVal;
+          uvs[idx * 2] = u * 24.0;
           uvs[idx * 2 + 1] = v * 5.0;
         }
+      }
+
+      const targetRangeH = tier.maxWorldY - tier.baseY;
+      for (let k = 0; k < vertCount; k++) {
+        const wx = positions[k * 3], wz = positions[k * 3 + 2];
+        let wy = tier.baseY + (rawArr[k] / maxRaw) * targetRangeH;
+
+        // 솔바람령 고원(SEONJARYEONG_CENTER) 주변은 산맥이 시야를 가로막지 않도록 부드럽게 낮춤
+        const dSeon = Math.hypot(wx - SEONJARYEONG_CENTER.x, wz - SEONJARYEONG_CENTER.z);
+        if (dSeon < 540) {
+          const sT = Math.max(0, Math.min(1, (dSeon - 240) / 300));
+          const sBlend = sT * sT * (3 - 2 * sT);
+          wy = (SEONJARYEONG_CENTER.y - 135) * (1 - sBlend) + wy * sBlend;
+        }
+        // 1,157m 갈림길 ~ 솔바람령 연결 능선 구간도 산맥에 가리지 않도록 낮춤
+        const bx0 = getBranchStartX(), bx1 = getBranchEndX();
+        if (wx <= bx0 + 35 && wx >= bx1 - 35) {
+          const bdz = Math.abs(wz - getBranchCenterZ(wx));
+          if (bdz < 120) {
+            const bT = Math.max(0, Math.min(1, (bdz - 45) / 75));
+            const bBlend = bT * bT * (3 - 2 * bT);
+            wy = Math.min(wy, (getBranchBaseY(wx) - 45) * (1 - bBlend) + wy * bBlend);
+          }
+        }
+        positions[k * 3 + 1] = wy;
       }
 
       for (let i = 0; i < arcSegs; i++) {
@@ -2351,23 +2489,22 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
       rGeo.computeVertexNormals();
       const rn = rGeo.attributes.normal;
       const baseC = new THREE.Color(tier.tint);
-      const valleyShadowC = new THREE.Color(0x1b2b38);
-      const ridgeRockC = new THREE.Color(0x7c8a98);
-      const airC = new THREE.Color(0x8ea9c4);
+      const valleyShadowC = new THREE.Color(0x182633);
+      const ridgeRockC = new THREE.Color(0x8493a3);
+      const airC = new THREE.Color(0x8faac6);
 
       for (let k = 0; k < vertCount; k++) {
         const wy = positions[k * 3 + 1];
         const ny = rn.getY(k);
-        const hNorm = Math.max(0, Math.min(1, (wy - tier.baseY) / tier.peakH));
-        tmpC.copy(valleyShadowC).lerp(baseC, 0.35 + hNorm * 0.72);
+        const hNorm = Math.max(0, Math.min(1, (wy - tier.baseY) / targetRangeH));
+        tmpC.copy(valleyShadowC).lerp(baseC, 0.30 + hNorm * 0.74);
         if (ny < 0.78) tmpC.lerp(ridgeRockC, Math.min(0.85, (0.78 - ny) * 1.25));
-        // 능선 최상단 은은한 햇빛 하이라이트
-        if (hNorm > 0.72) tmpC.lerp(ridgeRockC, (hNorm - 0.72) * 0.75);
+        if (hNorm > 0.72) tmpC.lerp(ridgeRockC, (hNorm - 0.72) * 0.80);
         // 거리별 공기 원근법(Aerial Perspective)
-        tmpC.lerp(airC, tier.mist * (0.42 + (1.0 - hNorm) * 0.42));
+        tmpC.lerp(airC, tier.mist * (0.40 + (1.0 - hNorm) * 0.45));
         cols[k * 3] = tmpC.r; cols[k * 3 + 1] = tmpC.g; cols[k * 3 + 2] = tmpC.b;
 
-        const rSnow = Math.max(0, Math.min(1, (ny - 0.42) * 1.65 + hNorm * 0.58));
+        const rSnow = Math.max(0, Math.min(1, (ny - 0.40) * 1.70 + hNorm * 0.58));
         const rShade = 0.87 + (1 - tier.mist) * 0.08;
         rSnowCols[k * 3] = tmpC.r * (1 - rSnow) + rShade * rSnow;
         rSnowCols[k * 3 + 1] = tmpC.g * (1 - rSnow) + (rShade + 0.03) * rSnow;
@@ -2379,24 +2516,25 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
         vertexColors: true, normalMap: texGraniteNormal, normalScale: new THREE.Vector2(1.05, 1.05),
         roughness: 0.94, metalness: 0.0
       }));
-      rangeMesh.userData = { isMountainRange: true, _origColors: cols, _snowColors: rSnowCols };
+      applyCloudShadowShader(rangeMesh.material, 0.90);
+      rangeMesh.userData = { isMountainRange: true, rangeTier: tIdx + 1, _origColors: cols, _snowColors: rSnowCols };
       scene.add(rangeMesh);
 
       // 산맥 겹겹 사이의 깊은 계곡 운무(Inter-Range Valley Mist)로 진경산수화 같은 입체 깊이감 연출
-      if (tIdx < 3) {
-        const mistRadius = tier.rOut + 20;
-        for (let mi = 0; mi < 14; mi++) {
-          const mu = 0.08 + (mi / 13) * 0.84;
+      if (tIdx < 4) {
+        const mistRadius = tier.rOut + 24;
+        for (let mi = 0; mi < 16; mi++) {
+          const mu = 0.06 + (mi / 15) * 0.88;
           const mTheta = thetaStart + mu * thetaLength;
           const mSp = new THREE.Sprite(new THREE.SpriteMaterial({
-            map: texCloudPuff, color: 0xf8fafc, transparent: true, opacity: 0.28, depthWrite: false
+            map: texCloudPuff, color: 0xf8fafc, transparent: true, opacity: 0.30, depthWrite: false
           }));
           const mx = Math.sin(mTheta) * mistRadius;
           const mz = Math.cos(mTheta) * mistRadius;
-          const my = -165 - tIdx * 38 + (hash2D(mi, tIdx * 7.3) - 0.5) * 60;
-          const mSc = 320 + tIdx * 110 + hash2D(tIdx, mi * 4.1) * 180;
+          const my = -175 - tIdx * 42 + (hash2D(mi, tIdx * 7.3) - 0.5) * 55;
+          const mSc = 340 + tIdx * 120 + hash2D(tIdx, mi * 4.1) * 190;
           mSp.position.set(mx, my, mz);
-          mSp.scale.set(mSc * 2.4, mSc * 0.45, 1);
+          mSp.scale.set(mSc * 2.5, mSc * 0.44, 1);
           mSp.userData = { speed: 0.65 + hash2D(mi, tIdx) * 0.9, baseX: mx, origScale: mSp.scale.clone() };
           scene.add(mSp);
           cloudSprites.push(mSp);
@@ -2576,30 +2714,10 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
       deckG.add(bLeg);
     });
 
-    // 동해 조망 망원경 (Sightseeing Binoculars)
-    const metalMat = new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.32, metalness: 0.82 });
-    const lensMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.12, metalness: 0.9 });
-    const binoStand = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.08, 1.28, 10), metalMat);
-    binoStand.position.set(1.55, 0.68, 1.15);
-    binoStand.castShadow = true;
-    deckG.add(binoStand);
-    [-0.065, 0.065].forEach(ox => {
-      const tube = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.062, 0.42, 10), metalMat);
-      tube.rotation.x = Math.PI / 2 + 0.06;
-      tube.position.set(1.55 + ox, 1.36, 1.18);
-      tube.castShadow = true;
-      deckG.add(tube);
-      const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.054, 0.054, 0.03, 10), lensMat);
-      lens.rotation.x = Math.PI / 2 + 0.06;
-      lens.position.set(1.55 + ox, 1.35, 1.39);
-      deckG.add(lens);
-    });
-
     deckG.position.set(0.4, getSummitHeight(0.4, 12.2) + 0.18, 12.2);
     scene.add(deckG);
     registerWalkable(deckBoard, 0.4, 12.2, 3.6, true);
     registerWalkable(benchSeat, 0.4 - 1.35, 12.2 - 0.85, 1.4, true);
-    registerObstacle(0.4 + 1.55, 12.2 + 1.15, 0.22, getSummitHeight(0.4, 12.2) + 1.7);
 
     // 전망대 데크 모서리 태양광 무드등 (노을·별밤 시 자동 점등)
     [[-2.55, 1.65], [2.55, 1.65], [-2.55, -1.65], [2.55, -1.65]].forEach(([lx, lz]) => {
@@ -2847,6 +2965,7 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
       vertexColors: true, map: texGraniteAlbedo, normalMap: texGraniteNormal,
       normalScale: new THREE.Vector2(0.55, 0.55), roughness: 0.92, metalness: 0.02
     });
+    applyCloudShadowShader(groundMat, 1.12);
     const groundMesh = new THREE.Mesh(geo, groundMat);
     groundMesh.position.copy(SEONJARYEONG_CENTER);
     groundMesh.receiveShadow = true;
@@ -3086,6 +3205,113 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
       seonjaryeongGrassTufts.push(tuft);
     }
 
+    // 6-B) ⑧ 고원 억새밭 바람결 파도(Wave Field) 강화 — 1,100군락 Instanced 억새 + 이동형 돌풍 파도 버텍스 셰이더
+    const buildCrossedSilverGrassGeo = () => {
+      const positions = [];
+      const normals = [];
+      const uvs = [];
+      const indices = [];
+      const hw = 0.56, h = 1.08;
+      const segY = 3; // 높이 3분할로 억새가 부드럽게 휘어지도록 구성
+      const angles = [0, Math.PI * 0.34, Math.PI * 0.67];
+      let vOff = 0;
+      angles.forEach(ang => {
+        const c = Math.cos(ang), s = Math.sin(ang);
+        for (let r = 0; r <= segY; r++) {
+          const v = r / segY;
+          const py = v * h;
+          const taper = 1.0 - v * 0.14;
+          positions.push(-hw * taper * c, py, -hw * taper * s);
+          positions.push( hw * taper * c, py,  hw * taper * s);
+          normals.push(-s, 0.35, c, -s, 0.35, c);
+          uvs.push(0, v, 1, v);
+        }
+        for (let r = 0; r < segY; r++) {
+          const a = vOff + r * 2;
+          const b = a + 1;
+          const d = a + 2;
+          const e = a + 3;
+          indices.push(a, b, d, b, e, d);
+        }
+        vOff += (segY + 1) * 2;
+      });
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+      g.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      g.setIndex(indices);
+      return g;
+    };
+
+    seonWaveGrassMat = new THREE.MeshStandardMaterial({
+      color: 0xe8d9a2, map: texGrassCard, alphaTest: 0.30, side: THREE.DoubleSide, roughness: 0.84
+    });
+    seonWaveGrassMat.onBeforeCompile = (shader) => {
+      shader.uniforms.uWaveTime = seonWaveUniforms.uTime;
+      shader.uniforms.uWindStrength = seonWaveUniforms.uWindStrength;
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', `#include <common>\nuniform float uWaveTime;\nuniform float uWindStrength;\nvarying float vGustSheen;`)
+        .replace('#include <begin_vertex>', `
+          #include <begin_vertex>
+          vec4 instWorld = modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+          vec2 windDir = vec2(0.86, 0.51);
+          vec2 perpDir = vec2(-0.51, 0.86);
+          float proj = dot(instWorld.xz, windDir);
+          float crossProj = dot(instWorld.xz, perpDir);
+          // 고원 전체를 가로지르는 거대한 바람 파도(Gust Wave Front) + 교차 너울 + 미세 떨림
+          float macroWave = sin(proj * 0.062 - uWaveTime * (2.25 * uWindStrength) + sin(crossProj * 0.025) * 1.4);
+          float subWave = cos(proj * 0.135 - uWaveTime * (3.4 * uWindStrength) + crossProj * 0.045) * 0.42;
+          float gust = (0.38 + 0.62 * (macroWave * 0.72 + subWave * 0.28 + 0.35)) * uWindStrength;
+          float bendFactor = pow(clamp(uv.y, 0.0, 1.0), 1.65);
+          float bendAmt = gust * 0.52 * bendFactor;
+          transformed.x += windDir.x * bendAmt;
+          transformed.z += windDir.y * bendAmt;
+          transformed.y -= bendAmt * bendAmt * 0.24;
+          vGustSheen = clamp(macroWave * 0.5 + 0.5, 0.0, 1.0) * bendFactor;
+        `);
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', `#include <common>\nvarying float vGustSheen;`)
+        .replace('#include <tonemapping_fragment>', `
+          // 바람 파도가 지나가며 억새 이삭이 누울 때 햇빛이 은빛·황금빛으로 스치는 광택 연출
+          gl_FragColor.rgb += vec3(0.11, 0.10, 0.07) * vGustSheen;
+          #include <tonemapping_fragment>
+        `);
+    };
+
+    const waveGrassCount = 1100;
+    const waveGrassInst = new THREE.InstancedMesh(buildCrossedSilverGrassGeo(), seonWaveGrassMat, waveGrassCount);
+    const wgDummy = new THREE.Object3D();
+    const wgCol = new THREE.Color();
+    let wgIdx = 0;
+    for (let i = 0; i < 1450 && wgIdx < waveGrassCount; i++) {
+      const a = hash2D(i * 4.3, 1.9) * Math.PI * 2;
+      const dist = 8.5 + Math.sqrt(hash2D(i * 6.7, 3.1)) * 124;
+      const gx = SEONJARYEONG_CENTER.x + Math.cos(a) * dist;
+      const gz = SEONJARYEONG_CENTER.z + Math.sin(a) * dist;
+      // 정상석·데크 2개소·돌담 중앙은 억새가 뚫고 나오지 않도록 비움
+      if (Math.hypot(gx - monX, gz - monZ) < 3.6) continue;
+      if (Math.hypot(gx - (SEONJARYEONG_CENTER.x + 12.5), gz - (SEONJARYEONG_CENTER.z + 6.0)) < 5.2) continue;
+      if (Math.hypot(gx - (SEONJARYEONG_CENTER.x - 14.0), gz - (SEONJARYEONG_CENTER.z + 12.0)) < 5.2) continue;
+      if (Math.hypot(gx - (SEONJARYEONG_CENTER.x + 4.5), gz - (SEONJARYEONG_CENTER.z - 12.0)) < 3.4) continue;
+
+      const gy = getSeonjaryeongHeight(gx, gz);
+      const sc = 0.78 + hash2D(i * 2.1, 8.4) * 0.88;
+      wgDummy.position.set(gx, gy - 0.05, gz);
+      wgDummy.rotation.set(0, hash2D(i, 5.7) * Math.PI * 2, 0);
+      wgDummy.scale.set(sc, sc * (0.85 + hash2D(i, 3.9) * 0.45), sc);
+      wgDummy.updateMatrix();
+      waveGrassInst.setMatrixAt(wgIdx, wgDummy.matrix);
+
+      const tone = hash2D(i * 3.7, 9.1);
+      wgCol.setRGB(0.86 + tone * 0.14, 0.82 + tone * 0.14, 0.72 + tone * 0.16);
+      waveGrassInst.setColorAt(wgIdx, wgCol);
+      wgIdx++;
+    }
+    waveGrassInst.count = wgIdx;
+    waveGrassInst.instanceMatrix.needsUpdate = true;
+    if (waveGrassInst.instanceColor) waveGrassInst.instanceColor.needsUpdate = true;
+    scene.add(waveGrassInst);
+
     // 7) Peripheral Birch & Conifer Windbreak Trees pushed far down the outer slopes (keeps 360° view wide open)
     const birchBarkMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.82 });
     for (let i = 0; i < 36; i++) {
@@ -3185,6 +3411,7 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
       vertexColors: true, map: texSandAlbedo, normalMap: texSandNormal,
       normalScale: new THREE.Vector2(0.85, 0.85), roughness: 0.92, metalness: 0.02
     });
+    applyCloudShadowShader(beachMat, 0.85);
     const beachMesh = new THREE.Mesh(bGeo, beachMat);
     beachMesh.position.copy(BEACH_CENTER);
     beachMesh.receiveShadow = true;
@@ -3518,6 +3745,21 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
     campfireLight.position.set(cfX, cfY + 0.85, cfZ);
     scene.add(campfireLight);
     registerObstacle(cfX, cfZ, 0.88, cfY + 1.5);
+
+    // ⑥ 모닥불 이중 소프트 블룸(코어 광환 + 넓은 호박빛 헤일로)
+    campfireBloomCore = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: texSoftGlow, color: 0xffc66d, transparent: true, opacity: 0.42,
+      blending: THREE.AdditiveBlending, depthWrite: false
+    }));
+    campfireBloomCore.position.set(cfX, cfY + 0.52, cfZ);
+    campfireBloomCore.scale.set(2.4, 2.4, 1);
+    campfireBloomHalo = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: texSoftGlow, color: 0xff7b29, transparent: true, opacity: 0.24,
+      blending: THREE.AdditiveBlending, depthWrite: false
+    }));
+    campfireBloomHalo.position.set(cfX, cfY + 0.65, cfZ);
+    campfireBloomHalo.scale.set(6.2, 5.2, 1);
+    scene.add(campfireBloomCore, campfireBloomHalo);
 
     const flameColors = [0xff6b00, 0xffa600, 0xffe066];
     for (let i = 0; i < 5; i++) {
@@ -3918,7 +4160,9 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
         const s = (u - 0.5) * 2.0;
         const signedOff = Math.sign(s) * Math.pow(Math.abs(s), 1.55) * halfW;
         const wx = cx + signedOff;
-        const wy = getGroundHeight(wx, wz);
+        // 외곽 28% 스커트를 광역 산맥 지형 아래로 부드럽게 묻어 공중 절단면 제거
+        const edgeSkirt = Math.max(0, (Math.abs(s) - 0.72) / 0.28);
+        const wy = getGroundHeight(wx, wz) - edgeSkirt * edgeSkirt * 34.0;
 
         const idx = iz * (segsX + 1) + ix;
         positions[idx * 3] = wx;
@@ -3931,7 +4175,13 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
         const n1 = valueNoise(wx * 0.12, wz * 0.12);
         cPath.setRGB(0.50 + n1 * 0.10, 0.43 + n1 * 0.08, 0.34 + n1 * 0.06);
         cRock.setRGB(0.52 + n1 * 0.12, 0.53 + n1 * 0.11, 0.54 + n1 * 0.10);
-        cForest.setRGB(0.18 + n1 * 0.08, 0.28 + n1 * 0.09, 0.17 + n1 * 0.05);
+        // 고도별 3단 식생 바닥 톤: 상단 암릉·고산초지 / 중턱 단풍 낙엽·이끼 숲 / 하단 짙은 해송 숲
+        const midAutumnZone = Math.max(0, 1.0 - Math.abs(v - 0.52) / 0.24);
+        cForest.setRGB(
+          0.18 + n1 * 0.08 + midAutumnZone * 0.16,
+          0.28 + n1 * 0.09 + midAutumnZone * 0.04,
+          0.17 + n1 * 0.05 - midAutumnZone * 0.04
+        );
 
         const pathMask = Math.max(0, 1 - absOff / 2.8);
         const rockMask = Math.max(0, Math.min(1, (1 - v) * 0.65 + (n1 - 0.3) * 0.5));
@@ -3976,6 +4226,7 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
       vertexColors: true, map: texGraniteAlbedo, normalMap: texGraniteNormal, roughnessMap: texGraniteRoughness,
       normalScale: new THREE.Vector2(1.1, 1.1), roughness: 0.94, metalness: 0.02
     });
+    applyCloudShadowShader(trailMat, 0.95);
     const trailMesh = new THREE.Mesh(tGeo, trailMat);
     trailMesh.receiveShadow = true;
     trailMesh.userData = {
@@ -4071,43 +4322,136 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
       dSnow.receiveShadow = true;
       const bSnow = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.08, 2.12), snowCapMat);
       bSnow.position.set(dx - side * 1.4, dy + 0.54, wz);
-      trailSnowGroup.add(dSnow, bSnow);
+      trailSnowGroup.add(bSnow);
     });
 
-    // 4) Instanced Trailside Pines (Solids & Needle Cards)
-    const treeCount = 135;
+    // 4) ① 고도별 3단 식생대 & 단풍 그라데이션 (해변 짙은 해송 -> 중턱 붉은 단풍·황금 활엽수·자작나무 -> 고지대 금강송·고사목)
+    const pineTransforms = [];
+    const broadleafSpecs = [];
+    const deadTreeSpecs = [];
+    const autumnPalette = [0xc93b22, 0xd96b27, 0xe2a82e, 0xb83227, 0x8ea33b, 0xd48c28];
+
+    for (let i = 0; i < 240; i++) {
+      const u = 0.03 + hash2D(i * 4.1, 1.3) * 0.94;
+      const wz = TRAIL_Z_START + u * TRAIL_LEN_Z;
+      // 계곡 출렁다리 구간(z ≈ 768) 주변은 나무가 다리와 폭포를 가리지 않도록 비움
+      if (Math.abs(wz - 768.0) < 11.0 && hash2D(i, 5.5) < 0.72) continue;
+
+      const side = i % 2 === 0 ? 1 : -1;
+      const off = 4.5 + hash2D(i * 2.3, 6.7) * 34.0;
+      const wx = getTrailCenterX(wz) + side * off;
+      const wy = getGroundHeight(wx, wz);
+      const sc = 0.8 + hash2D(i, 9.1) * 0.9;
+      const rotY = hash2D(i, 3.3) * 6.28;
+
+      if (u < 0.28) {
+        // 고지대: 금강송 + 풍화된 고사목
+        if (hash2D(i * 7.3, 2.9) > 0.74) {
+          deadTreeSpecs.push({ wx, wy, wz, sc: sc * 0.95, rotY });
+        } else {
+          pineTransforms.push({ wx, wy, wz, sc: sc * 0.85, rotY });
+        }
+      } else if (u < 0.74) {
+        // 중턱: 붉은 단풍·황금 활엽수·자작나무 + 소나무 혼효림
+        if (hash2D(i * 6.1, 4.7) > 0.26) {
+          const isBirch = hash2D(i * 9.2, 1.8) > 0.68;
+          const colHex = isBirch
+            ? (hash2D(i, 2.4) > 0.4 ? 0xe5b83b : 0xc8c052)
+            : autumnPalette[i % autumnPalette.length];
+          broadleafSpecs.push({ wx, wy, wz, sc: sc * 1.08, rotY, isBirch, colHex });
+        } else {
+          pineTransforms.push({ wx, wy, wz, sc, rotY });
+        }
+      } else {
+        // 저지대 해변 입구: 키 큰 동해 해송 군락
+        pineTransforms.push({ wx, wy, wz, sc: sc * 1.18, rotY });
+      }
+    }
+
     const trunkInst = new THREE.InstancedMesh(
       new THREE.CylinderGeometry(0.14, 0.26, 4.2, 6),
       new THREE.MeshStandardMaterial({ color: 0x644530, map: texBark, roughness: 0.92 }),
-      treeCount
+      Math.max(1, pineTransforms.length)
     );
     const crownMat = new THREE.MeshStandardMaterial({
       color: 0xc2d8b8, map: texPineNeedle, alphaTest: 0.34, side: THREE.DoubleSide, roughness: 0.86
     });
-    const crownInst = new THREE.InstancedMesh(createPineCrownCardGeo(2.3), crownMat, treeCount);
-    for (let i = 0; i < treeCount; i++) {
-      const u = 0.04 + hash2D(i * 4.1, 1.3) * 0.92;
-      const wz = TRAIL_Z_START + u * TRAIL_LEN_Z;
-      const side = i % 2 === 0 ? 1 : -1;
-      const off = 4.6 + hash2D(i * 2.3, 6.7) * 32.0;
-      const wx = getTrailCenterX(wz) + side * off;
-      const wy = getGroundHeight(wx, wz);
-      const sc = 0.8 + hash2D(i, 9.1) * 0.85;
-
-      dummy.position.set(wx, wy + 1.9 * sc, wz);
-      dummy.rotation.set(0, hash2D(i, 3.3) * 6.28, 0);
-      dummy.scale.set(sc, sc, sc);
+    const crownInst = new THREE.InstancedMesh(createPineCrownCardGeo(2.3), crownMat, Math.max(1, pineTransforms.length));
+    pineTransforms.forEach((tr, idx) => {
+      dummy.position.set(tr.wx, tr.wy + 1.9 * tr.sc, tr.wz);
+      dummy.rotation.set(0, tr.rotY, 0);
+      dummy.scale.set(tr.sc, tr.sc, tr.sc);
       dummy.updateMatrix();
-      trunkInst.setMatrixAt(i, dummy.matrix);
+      trunkInst.setMatrixAt(idx, dummy.matrix);
 
-      dummy.position.set(wx, wy + 3.8 * sc, wz);
-      dummy.scale.set(sc * 1.05, sc * 1.05, sc * 1.05);
+      dummy.position.set(tr.wx, tr.wy + 3.8 * tr.sc, tr.wz);
+      dummy.scale.set(tr.sc * 1.05, tr.sc * 1.05, tr.sc * 1.05);
       dummy.updateMatrix();
-      crownInst.setMatrixAt(i, dummy.matrix);
-    }
+      crownInst.setMatrixAt(idx, dummy.matrix);
+    });
     trunkInst.instanceMatrix.needsUpdate = true;
     crownInst.instanceMatrix.needsUpdate = true;
     scene.add(trunkInst, crownInst);
+
+    // 중턱 붉은 단풍·황금빛 활엽수·자작나무 군락 (InstancedMesh)
+    if (broadleafSpecs.length > 0) {
+      const blTrunkMat = new THREE.MeshStandardMaterial({ color: 0xffffff, map: texBark, roughness: 0.86 });
+      const blTrunkInst = new THREE.InstancedMesh(
+        new THREE.CylinderGeometry(0.11, 0.21, 4.6, 6),
+        blTrunkMat,
+        broadleafSpecs.length
+      );
+      trailBroadleafMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff, map: texPineNeedle, alphaTest: 0.28, side: THREE.DoubleSide, roughness: 0.84
+      });
+      const blCrownInst = new THREE.InstancedMesh(
+        createPineCrownCardGeo(2.55),
+        trailBroadleafMat,
+        broadleafSpecs.length
+      );
+      const blCol = new THREE.Color();
+      const trCol = new THREE.Color();
+      broadleafSpecs.forEach((sp, idx) => {
+        dummy.position.set(sp.wx, sp.wy + 2.1 * sp.sc, sp.wz);
+        dummy.rotation.set((hash2D(idx, 1.4) - 0.5) * 0.08, sp.rotY, (hash2D(idx, 2.8) - 0.5) * 0.08);
+        dummy.scale.set(sp.sc * (sp.isBirch ? 0.78 : 1.0), sp.sc * (sp.isBirch ? 1.18 : 1.0), sp.sc * (sp.isBirch ? 0.78 : 1.0));
+        dummy.updateMatrix();
+        blTrunkInst.setMatrixAt(idx, dummy.matrix);
+        trCol.setHex(sp.isBirch ? 0xe8edf2 : 0x5c4636);
+        blTrunkInst.setColorAt(idx, trCol);
+
+        dummy.position.set(sp.wx, sp.wy + 4.35 * sp.sc, sp.wz);
+        dummy.scale.set(sp.sc * 1.12, sp.sc * 1.08, sp.sc * 1.12);
+        dummy.updateMatrix();
+        blCrownInst.setMatrixAt(idx, dummy.matrix);
+        blCol.setHex(sp.colHex);
+        blCrownInst.setColorAt(idx, blCol);
+      });
+      blTrunkInst.instanceMatrix.needsUpdate = true;
+      blCrownInst.instanceMatrix.needsUpdate = true;
+      if (blTrunkInst.instanceColor) blTrunkInst.instanceColor.needsUpdate = true;
+      if (blCrownInst.instanceColor) blCrownInst.instanceColor.needsUpdate = true;
+      scene.add(blTrunkInst, blCrownInst);
+    }
+
+    // 고지대 풍화 고사목 군락
+    if (deadTreeSpecs.length > 0) {
+      const deadMat = new THREE.MeshStandardMaterial({ color: 0xa39b90, roughness: 0.92 });
+      const deadInst = new THREE.InstancedMesh(
+        new THREE.CylinderGeometry(0.06, 0.20, 3.6, 6),
+        deadMat,
+        deadTreeSpecs.length
+      );
+      deadTreeSpecs.forEach((ds, idx) => {
+        dummy.position.set(ds.wx, ds.wy + 1.55 * ds.sc, ds.wz);
+        dummy.rotation.set(0.12, ds.rotY, (idx % 2 === 0 ? 1 : -1) * 0.22);
+        dummy.scale.set(ds.sc, ds.sc, ds.sc);
+        dummy.updateMatrix();
+        deadInst.setMatrixAt(idx, dummy.matrix);
+      });
+      deadInst.instanceMatrix.needsUpdate = true;
+      scene.add(deadInst);
+    }
 
     // 5) 1,157m Junction -> Solbaramryeong Branch Ridge Trail Ribbon, Steps, Cairn & Deck (No Signposts)
     const bx0 = getBranchStartX();
@@ -4133,7 +4477,9 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
         const s = (u - 0.5) * 2.0;
         const signedOff = Math.sign(s) * Math.pow(Math.abs(s), 1.5) * bHalfW;
         const wz = cz + signedOff;
-        const wy = getGroundHeight(wx, wz);
+        // 갈림길 능선 좌우 외곽 스커트를 광역 지형 속으로 부드럽게 마감
+        const edgeSkirt = Math.max(0, (Math.abs(s) - 0.72) / 0.28);
+        const wy = getGroundHeight(wx, wz) - edgeSkirt * edgeSkirt * 28.0;
 
         const idx = ix * (bSegsZ + 1) + iz;
         bPos[idx * 3] = wx;
@@ -4325,12 +4671,312 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
       trailSnowGroup.add(drift);
     }
 
-    trailWeatherMats = { trailMat, stoneStepMat, woodStepMat, deckMat, crownMat };
+    // 6) ② 산간 계류(작은 계곡 폭포) & 원목 출렁다리(로프 목교) — 등산로 중턱 협곡 (z = 768m, 해발 ~820m)
+    const BRIDGE_Z = 768.0;
+    const brX = getTrailCenterX(BRIDGE_Z);
+    const brY = getGroundHeight(brX, BRIDGE_Z);
+    const brDx = getTrailCenterX(BRIDGE_Z + 4.0) - getTrailCenterX(BRIDGE_Z - 4.0);
+    const brYaw = Math.atan2(brDx, 8.0);
+    const brCliffSide = getTrailCliffSide(BRIDGE_Z) >= 0 ? 1 : -1;
+    const brGroup = new THREE.Group();
+    brGroup.position.set(brX, brY, BRIDGE_Z);
+    brGroup.rotation.y = brYaw;
+    scene.add(brGroup);
+
+    const brRopeMat = new THREE.MeshStandardMaterial({ color: 0xd6c7a9, roughness: 0.92 });
+    const brIronMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.72, roughness: 0.42 });
+    const brWetRockMat = new THREE.MeshStandardMaterial({
+      color: 0x454e59, map: texGraniteAlbedo, normalMap: texGraniteNormal,
+      normalScale: new THREE.Vector2(1.4, 1.4), roughness: 0.26, metalness: 0.14
+    });
+
+    // 출렁다리 보행 데크 & 양끝 진입 경사로 (직접 걸어서 건널 수 있도록 Walkable 등록)
+    const brDeck = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.16, 8.4), deckMat);
+    brDeck.position.set(0, 0.52, 0);
+    brDeck.castShadow = true;
+    brDeck.receiveShadow = true;
+    brGroup.add(brDeck);
+
+    // 목교 양끝 자연 진입 램프
+    [-1, 1].forEach(dir => {
+      const ramp = new THREE.Mesh(new THREE.BoxGeometry(2.32, 0.16, 2.3), deckMat);
+      ramp.position.set(0, 0.26, dir * 5.15);
+      ramp.rotation.x = dir * 0.24;
+      ramp.castShadow = true;
+      ramp.receiveShadow = true;
+      brGroup.add(ramp);
+      const rWorld = new THREE.Vector3(0, 0, dir * 5.15).applyAxisAngle(new THREE.Vector3(0, 1, 0), brYaw).add(brGroup.position);
+      registerWalkable(ramp, rWorld.x, rWorld.z, 2.2, true);
+    });
+    registerWalkable(brDeck, brX, BRIDGE_Z, 5.2, true);
+
+    // 출렁다리 하부 횡목 보강재 & 교각 기둥
+    for (let pz = -3.8; pz <= 3.85; pz += 0.64) {
+      const slat = new THREE.Mesh(new THREE.BoxGeometry(2.42, 0.04, 0.12), postMat);
+      slat.position.set(0, 0.61, pz);
+      brGroup.add(slat);
+    }
+    [-1.12, 1.12].forEach(sx => {
+      // 양끝 굵은 주탑 기둥 + 중간 난간 지주
+      [-4.2, 4.2].forEach(pz => {
+        const pylon = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 2.65, 8), postMat);
+        pylon.position.set(sx, 0.82, pz);
+        pylon.castShadow = true;
+        brGroup.add(pylon);
+        const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.08, 8), brIronMat);
+        cap.position.set(sx, 2.15, pz);
+        brGroup.add(cap);
+      });
+      [-2.1, 0, 2.1].forEach(pz => {
+        const midPost = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, 1.32, 6), postMat);
+        midPost.position.set(sx, 1.05, pz);
+        brGroup.add(midPost);
+      });
+
+      // 현수 로프(곡선 주 케이블 + 하단 안전 로프) & 수직 행거 로프
+      const upperPts = [];
+      const lowerPts = [];
+      for (let k = 0; k <= 14; k++) {
+        const u = k / 14;
+        const z = -4.2 + u * 8.4;
+        const sag = Math.sin(u * Math.PI) * 0.42;
+        upperPts.push(new THREE.Vector3(sx, 2.02 - sag, z));
+        lowerPts.push(new THREE.Vector3(sx, 1.24 - sag * 0.25, z));
+      }
+      brGroup.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(upperPts), 24, 0.028, 6, false), brRopeMat));
+      brGroup.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(lowerPts), 24, 0.018, 6, false), brRopeMat));
+      for (let k = 2; k <= 12; k += 2) {
+        const topP = upperPts[k];
+        const hLen = topP.y - 0.58;
+        const hanger = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, hLen, 5), brRopeMat);
+        hanger.position.set(sx, 0.58 + hLen * 0.5, topP.z);
+        brGroup.add(hanger);
+      }
+    });
+
+    // 출렁다리 설경 적설 덮개
+    const brSnow = new THREE.Mesh(new THREE.BoxGeometry(2.26, 0.08, 8.2), snowCapMat);
+    brSnow.position.set(brX, brY + 0.65, BRIDGE_Z);
+    brSnow.rotation.y = brYaw;
+    trailSnowGroup.add(brSnow);
+
+    // 산간 계류 & 작은 계곡 폭포 셰이더 (절벽에서 쏟아져 목교 아래를 통과해 계곡으로 흐름)
+    trailStreamUniforms = { uTime: { value: 0 } };
+    const streamMat = new THREE.ShaderMaterial({
+      uniforms: trailStreamUniforms,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      vertexShader: `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform float uTime;
+        varying vec2 vUv;
+        float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float noise(vec2 p) {
+          vec2 i = floor(p); vec2 f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x),
+                     mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+        }
+        void main() {
+          float flow = vUv.y * 5.0 - uTime * 2.6;
+          float n1 = noise(vec2(vUv.x * 7.5, flow));
+          float n2 = noise(vec2(vUv.x * 16.0 - 1.3, flow * 1.8));
+          float foam = smoothstep(0.46, 0.84, n1 * 0.65 + n2 * 0.45);
+          float edge = smoothstep(0.0, 0.18, vUv.x) * smoothstep(1.0, 0.82, vUv.x);
+          vec3 waterCol = mix(vec3(0.18, 0.48, 0.58), vec3(0.92, 0.97, 1.0), foam * 0.88);
+          gl_FragColor = vec4(waterCol, edge * (0.62 + foam * 0.32));
+        }
+      `
+    });
+
+    // 목교 아래를 가로지르는 계곡물 띠
+    const streamBed = new THREE.Mesh(new THREE.PlaneGeometry(3.4, 24.0), streamMat);
+    streamBed.rotation.x = -Math.PI / 2;
+    streamBed.rotation.z = brCliffSide > 0 ? Math.PI / 2 : -Math.PI / 2;
+    streamBed.position.set(0, -0.02, 0);
+    brGroup.add(streamBed);
+
+    // 산비탈 절벽 쪽에서 쏟아지는 작은 계곡 폭포(Cascade)
+    const wfMesh = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 10.5), streamMat);
+    wfMesh.position.set(brCliffSide * 10.8, 3.8, 0);
+    wfMesh.rotation.y = brCliffSide > 0 ? -Math.PI / 2 : Math.PI / 2;
+    wfMesh.rotation.x = -0.44;
+    brGroup.add(wfMesh);
+
+    // 폭포수 아래 젖은 화강암 계곡 바위 군집
+    const streamRocks = [
+      [brCliffSide * 8.2, 0.4, -1.9, 1.5], [brCliffSide * 8.6, 0.5, 2.0, 1.6],
+      [brCliffSide * 4.5, -0.1, -2.3, 1.2], [brCliffSide * 4.2, -0.1, 2.2, 1.1],
+      [-brCliffSide * 4.6, -0.4, -2.1, 1.3], [-brCliffSide * 5.0, -0.5, 2.0, 1.4]
+    ];
+    streamRocks.forEach(([rx, ry, rz, rad]) => {
+      const rk = new THREE.Mesh(createRealisticRockGeo(rad, 1), brWetRockMat);
+      rk.scale.set(1.2, 0.72, 1.05);
+      rk.position.set(rx, ry, rz);
+      rk.castShadow = true;
+      rk.receiveShadow = true;
+      brGroup.add(rk);
+    });
+
+    // 폭포 물보라 스프라이트 파티클
+    trailWaterfallSprays = [];
+    const sprayCenter = new THREE.Vector3(brCliffSide * 7.6, 0.35, 0)
+      .applyAxisAngle(new THREE.Vector3(0, 1, 0), brYaw)
+      .add(brGroup.position);
+    for (let si = 0; si < 10; si++) {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: texCloudPuff, color: 0xf1f5f9, transparent: true, opacity: 0.32, depthWrite: false
+      }));
+      sp.position.copy(sprayCenter);
+      sp.userData = {
+        base: sprayCenter.clone(),
+        phase: si / 10,
+        driftX: -brCliffSide * (0.8 + hash2D(si, 2.1) * 1.4),
+        driftZ: (hash2D(si, 4.7) - 0.5) * 2.2
+      };
+      scene.add(sp);
+      trailWaterfallSprays.push(sp);
+    }
+
+    // 7) ③ 한국 산행 마이크로 디테일 (형광 산악 리본, 급경사 안전 로프 난간·철제 발판, 이끼 바위, 쓰러진 통나무)
+    trailRibbons = [];
+    const ribbonColors = [0xff2e93, 0xff6b00, 0xd9f99d, 0xf43f5e];
+    for (let ri = 0; ri < 26; ri++) {
+      const u = 0.05 + (ri / 26) * 0.90;
+      const wz = TRAIL_Z_START + u * TRAIL_LEN_Z;
+      if (Math.abs(wz - BRIDGE_Z) < 9.0) continue;
+      const side = ri % 2 === 0 ? 1 : -1;
+      const wx = getTrailCenterX(wz) + side * (2.2 + hash2D(ri, 3.7) * 1.4);
+      const wy = getGroundHeight(wx, wz);
+
+      const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.024, 1.55, 5), postMat);
+      stick.position.set(wx, wy + 0.72, wz);
+      stick.rotation.z = side * -0.14;
+      scene.add(stick);
+
+      const ribMat = new THREE.MeshStandardMaterial({
+        color: ribbonColors[ri % ribbonColors.length],
+        emissive: ribbonColors[ri % ribbonColors.length],
+        emissiveIntensity: 0.14,
+        roughness: 0.65,
+        side: THREE.DoubleSide
+      });
+      const rib = new THREE.Mesh(new THREE.PlaneGeometry(0.055, 0.42), ribMat);
+      rib.position.set(wx - side * 0.12, wy + 1.24, wz);
+      rib.userData = { phase: ri * 1.13, baseRotY: hash2D(ri, 6.1) * Math.PI };
+      scene.add(rib);
+      trailRibbons.push(rib);
+    }
+
+    // 급경사 구간 안전 로프 난간 & 철제 발판(Steel Grate Steps)
+    const steepRanges = [[0.11, 0.17], [0.24, 0.29], [0.41, 0.46], [0.76, 0.81]];
+    const steelStepMatrices = [];
+    steepRanges.forEach(([uStart, uEnd]) => {
+      const posts = 9;
+      const ropePts = [];
+      for (let k = 0; k < posts; k++) {
+        const u = uStart + (k / (posts - 1)) * (uEnd - uStart);
+        const wz = TRAIL_Z_START + u * TRAIL_LEN_Z;
+        const cx = getTrailCenterX(wz);
+        const dropSide = getTrailCliffSide(wz) >= 0 ? -1 : 1; // 낭떠러지 바깥쪽에 안전 로프 설치
+        const px = cx + dropSide * 1.65;
+        const py = getGroundHeight(px, wz);
+
+        const sPost = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 1.22, 6), brIronMat);
+        sPost.position.set(px, py + 0.56, wz);
+        sPost.castShadow = true;
+        scene.add(sPost);
+        ropePts.push(new THREE.Vector3(px, py + 1.04, wz));
+
+        if (k < posts - 1) {
+          const wzMid = wz + ((uEnd - uStart) * TRAIL_LEN_Z) / (posts - 1) * 0.5;
+          const mx = getTrailCenterX(wzMid);
+          const my = getGroundHeight(mx, wzMid);
+          const nx = getTrailCenterX(wzMid + 1.5);
+          dummy.position.set(mx, my + 0.05, wzMid);
+          dummy.rotation.set(0, Math.atan2(nx - mx, 1.5), 0);
+          dummy.scale.set(1, 1, 1);
+          dummy.updateMatrix();
+          steelStepMatrices.push(dummy.matrix.clone());
+        }
+      }
+      if (ropePts.length >= 2) {
+        const ropeCurve = new THREE.CatmullRomCurve3(ropePts);
+        scene.add(new THREE.Mesh(new THREE.TubeGeometry(ropeCurve, 32, 0.022, 5, false), brRopeMat));
+      }
+    });
+
+    if (steelStepMatrices.length > 0) {
+      const steelStepInst = new THREE.InstancedMesh(
+        new THREE.BoxGeometry(1.52, 0.08, 0.52),
+        brIronMat,
+        steelStepMatrices.length
+      );
+      steelStepMatrices.forEach((m, idx) => steelStepInst.setMatrixAt(idx, m));
+      steelStepInst.instanceMatrix.needsUpdate = true;
+      steelStepInst.receiveShadow = true;
+      scene.add(steelStepInst);
+      walkableInstanced.push(steelStepInst);
+    }
+
+    // 이끼 낀 등산로 바위(Mossy Boulders) InstancedMesh
+    const mossRockMat = new THREE.MeshStandardMaterial({
+      color: 0x7b8c74, map: texGraniteAlbedo, normalMap: texGraniteNormal, roughnessMap: texGraniteRoughness,
+      normalScale: new THREE.Vector2(1.3, 1.3), roughness: 0.88, metalness: 0.03
+    });
+    const mossyRockInst = new THREE.InstancedMesh(createRealisticRockGeo(0.75, 1), mossRockMat, 85);
+    for (let i = 0; i < 85; i++) {
+      const u = 0.06 + hash2D(i * 5.7, 2.1) * 0.90;
+      const wz = TRAIL_Z_START + u * TRAIL_LEN_Z;
+      const side = i % 2 === 0 ? 1 : -1;
+      const off = 2.45 + hash2D(i * 3.1, 7.9) * 7.5;
+      const wx = getTrailCenterX(wz) + side * off;
+      const wy = getGroundHeight(wx, wz);
+      const sc = 0.55 + hash2D(i, 4.3) * 1.45;
+      dummy.position.set(wx, wy + sc * 0.16, wz);
+      dummy.rotation.set(hash2D(i, 1.2) * 3, hash2D(i, 2.4) * 6.28, hash2D(i, 3.6) * 3);
+      dummy.scale.set(sc * 1.25, sc * 0.72, sc * 1.05);
+      dummy.updateMatrix();
+      mossyRockInst.setMatrixAt(i, dummy.matrix);
+    }
+    mossyRockInst.instanceMatrix.needsUpdate = true;
+    mossyRockInst.receiveShadow = true;
+    scene.add(mossyRockInst);
+
+    // 쓰러진 이끼 통나무(Fallen Logs) 14개소
+    const mossLogMat = new THREE.MeshStandardMaterial({
+      color: 0x5c5342, map: texBark, normalMap: texBarkNormal, roughness: 0.94
+    });
+    for (let li = 0; li < 14; li++) {
+      const u = 0.24 + (li / 14) * 0.66;
+      const wz = TRAIL_Z_START + u * TRAIL_LEN_Z;
+      if (Math.abs(wz - BRIDGE_Z) < 10.0) continue;
+      const side = li % 2 === 0 ? 1 : -1;
+      const wx = getTrailCenterX(wz) + side * (3.2 + hash2D(li, 5.1) * 4.5);
+      const wy = getGroundHeight(wx, wz);
+      const len = 2.6 + hash2D(li, 8.2) * 2.2;
+      const log = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.24, len, 8), mossLogMat);
+      log.position.set(wx, wy + 0.14, wz);
+      log.rotation.z = Math.PI / 2;
+      log.rotation.y = hash2D(li, 3.4) * Math.PI;
+      log.castShadow = true;
+      log.receiveShadow = true;
+      scene.add(log);
+    }
+
+    trailWeatherMats = { trailMat, stoneStepMat, woodStepMat, deckMat, crownMat, mossRockMat };
   }
 
   function buildMacroSeoraksanWorld() {
-    // Seamless 6.2km x 4.2km Macro Coastal Mountain Range bridging Summit, Trail, Seonjaryeong & Beach
-    const geo = new THREE.PlaneGeometry(6200, 4200, 96, 72);
+    // Seamless 18km x 14km Macro Coastal Mountain Range bridging Summit, Trail, Seonjaryeong & Beach without cutoff edges
+    const geo = new THREE.PlaneGeometry(18000, 14000, 136, 112);
     geo.rotateX(-Math.PI / 2);
     const pos = geo.attributes.position;
     const cols = new Float32Array(pos.count * 3);
@@ -4342,53 +4988,79 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
 
     for (let i = 0; i < pos.count; i++) {
       const wx = pos.getX(i);
-      const wz = pos.getZ(i) + 460; // center between summit (z=0) and beach (z=1480)
+      const wz = pos.getZ(i) - 1800; // 내륙 깊숙한 서쪽·북쪽(-8800)부터 동해안(+5200)까지 틈새 없이 확장
       pos.setZ(i, wz);
 
-      // Slopes smoothly from high inland peaks (-Z) down to the East Sea coastline (+Z > 1440)
-      const coastT = Math.max(0, Math.min(1, (1480 - wz) / 1580));
-      const ridge = ridgedFbm(wx * 0.0014 + 2.7, wz * 0.0014 - 1.3, 4);
-      const undul = fbm(wx * 0.0032, wz * 0.0032, 3) * 85;
-      let wy = OCEAN_LEVEL - 42 + Math.pow(coastT, 1.15) * (620 + ridge * 460 + undul);
+      // 자연스러운 리아스식 해안선 곡선 (직선 절단 느낌 제거)
+      const coastCurve = 1435
+        + Math.sin(wx * 0.0014) * 145
+        + Math.cos(wx * 0.0031 + 0.9) * 68
+        - Math.min(260, Math.pow(Math.abs(wx) / 4800, 1.6) * 160);
+      const distInland = coastCurve - wz;
+      const coastT = Math.max(0, Math.min(1, distInland / 2400));
 
-      // Sink cleanly beneath the ocean past the shoreline
-      if (wz > 1435) {
-        wy = OCEAN_LEVEL - 18 - (wz - 1435) * 0.08;
+      const ridge = ridgedFbm(wx * 0.0011 + 2.7, wz * 0.0011 - 1.3, 4);
+      const subRidge = ridgedFbm(wx * 0.0028 - 1.4, wz * 0.0028 + 3.1, 3) * 140;
+      const undul = fbm(wx * 0.0024, wz * 0.0024, 3) * 75;
+
+      // 최외곽 경계가 사각형으로 끊기지 않도록 수평선 안개 속으로 서서히 하강
+      const edgeNorm = Math.max(Math.abs(wx) / 8600, Math.abs(wz + 1800) / 6600);
+      const edgeFade = 1.0 - Math.max(0, Math.min(1, (edgeNorm - 0.72) / 0.28));
+      const smoothEdge = edgeFade * edgeFade * (3 - 2 * edgeFade);
+
+      // 광역 기반 산맥도 운해봉(y=0)보다 항상 낮게 유지(-56m 상한)
+      let wy = Math.min(
+        -56,
+        OCEAN_LEVEL - 48 + Math.pow(coastT, 1.08) * (430 + ridge * 320 + subRidge + undul) * (0.25 + 0.75 * smoothEdge)
+      );
+
+      // 해안선 너머 바다 아래로 부드럽게 잠김
+      if (distInland < 0) {
+        wy = OCEAN_LEVEL - 24 + distInland * 0.06;
       }
 
-      // Carve depressions directly under the high-detail Summit, Trail, Beach & Seonjaryeong meshes to avoid z-fighting
+      // 고해상도 상세 지형(정상·솔바람령·등산로·갈림길·해변) 바로 아래만 부드럽게 낮춰 겹침(z-fighting) 및 단차 방지
       const rSummit = Math.hypot(wx, wz);
-      if (rSummit < 270) {
-        const b = Math.max(0, Math.min(1, (rSummit - 170) / 100));
+      if (rSummit < 280) {
+        const t = Math.max(0, Math.min(1, (rSummit - 175) / 105));
+        const b = t * t * (3 - 2 * t);
         const target = getSummitHeight(wx, wz) - 18;
         wy = target * (1 - b) + wy * b;
       }
       const rSeon = Math.hypot(wx - SEONJARYEONG_CENTER.x, wz - SEONJARYEONG_CENTER.z);
-      if (rSeon < 460) {
-        const b = Math.max(0, Math.min(1, (rSeon - 300) / 160));
+      if (rSeon < 490) {
+        const t = Math.max(0, Math.min(1, (rSeon - 320) / 170));
+        const b = t * t * (3 - 2 * t);
         const target = getSeonjaryeongHeight(wx, wz) - 22;
         wy = target * (1 - b) + wy * b;
       }
-      if (wz >= TRAIL_Z_START - 20 && wz <= TRAIL_Z_END + 20) {
+      if (wz >= TRAIL_Z_START - 24 && wz <= TRAIL_Z_END + 24) {
         const dxTrail = Math.abs(wx - getTrailCenterX(wz));
-        if (dxTrail < 95) {
-          const b = Math.max(0, Math.min(1, (dxTrail - 48) / 47));
+        if (dxTrail < 105) {
+          const t = Math.max(0, Math.min(1, (dxTrail - 52) / 53));
+          const b = t * t * (3 - 2 * t);
           const target = getTrailBaseY(wz) - 28;
           wy = target * (1 - b) + wy * b;
         }
       }
-      // 1,157m 갈림길 ~ 솔바람령 연결 능선 아래 광역 지형 낮춤 (z-fighting 방지)
       const bx0 = getBranchStartX(), bx1 = getBranchEndX();
-      if (wx <= bx0 + 20 && wx >= bx1 - 20) {
+      if (wx <= bx0 + 24 && wx >= bx1 - 24) {
         const dzBranch = Math.abs(wz - getBranchCenterZ(wx));
-        if (dzBranch < 85) {
-          const b = Math.max(0, Math.min(1, (dzBranch - 42) / 43));
+        if (dzBranch < 92) {
+          const t = Math.max(0, Math.min(1, (dzBranch - 44) / 48));
+          const b = t * t * (3 - 2 * t);
           const target = getBranchBaseY(wx) - 26;
           wy = target * (1 - b) + wy * b;
         }
       }
-      if (wz > BEACH_CENTER.z - 80 && wz < BEACH_CENTER.z + 90 && Math.abs(wx - BEACH_CENTER.x) < 160) {
-        wy = Math.min(wy, OCEAN_LEVEL - 14);
+
+      // 여명 해변 주변을 직사각형 대신 부드러운 타원형 블렌딩으로 연결 (뒤쪽·좌우 단차 제거)
+      const bEllip = Math.hypot((wx - BEACH_CENTER.x) / 210, (wz - BEACH_CENTER.z) / 115);
+      if (bEllip < 1.35) {
+        const t = Math.max(0, Math.min(1, (bEllip - 0.72) / 0.63));
+        const b = t * t * (3 - 2 * t);
+        const target = Math.min(getBeachHeight(wx, wz) - 10, OCEAN_LEVEL - 14);
+        wy = target * (1 - b) + wy * b;
       }
 
       pos.setY(i, wy);
@@ -4409,6 +5081,7 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
     const macroMesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
       vertexColors: true, normalMap: texGraniteNormal, normalScale: new THREE.Vector2(0.85, 0.85), roughness: 0.95
     }));
+    applyCloudShadowShader(macroMesh.material, 0.88);
     macroMesh.userData = { isMountainRange: true, _origColors: cols, _snowColors: snowCols };
     scene.add(macroMesh);
   }
@@ -4441,104 +5114,129 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
     charShadow.position.y = 0.015;
     playerGroup.add(charShadow);
 
-    // Legs, Knee Reinforcements & Sculpted Hiking Boots
+    // Legs with articulated Knee Joint (thigh -> kneePivot -> shin & hiking boot)
     const makeLeg = (sx) => {
       const legG = new THREE.Group();
       legG.position.set(sx, 0.84, 0);
       const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.078, 0.40, 12), pantsMat);
       thigh.position.y = -0.20;
       thigh.castShadow = true;
+      legG.add(thigh);
+
+      const kneePivot = new THREE.Group();
+      kneePivot.position.set(0, -0.40, 0);
       const knee = new THREE.Mesh(new THREE.SphereGeometry(0.080, 10, 8), jacketDarkMat);
-      knee.position.set(0, -0.40, 0.012);
+      knee.position.set(0, 0, 0.012);
       const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.074, 0.064, 0.34, 12), pantsMat);
-      shin.position.y = -0.57;
+      shin.position.y = -0.17;
       shin.castShadow = true;
       const bootUpper = new THREE.Mesh(new THREE.BoxGeometry(0.132, 0.115, 0.255), bootMat);
-      bootUpper.position.set(0, -0.755, 0.045);
+      bootUpper.position.set(0, -0.355, 0.045);
       bootUpper.castShadow = true;
       const bootSole = new THREE.Mesh(new THREE.BoxGeometry(0.140, 0.036, 0.275), soleMat);
-      bootSole.position.set(0, -0.818, 0.048);
-      legG.add(thigh, knee, shin, bootUpper, bootSole);
+      bootSole.position.set(0, -0.418, 0.048);
+      kneePivot.add(knee, shin, bootUpper, bootSole);
+      legG.add(kneePivot);
+
       bodyPivot.add(legG);
-      return legG;
+      return { hip: legG, knee: kneePivot };
     };
-    const leftLeg = makeLeg(-0.13);
-    const rightLeg = makeLeg(0.13);
+    const leftLegRig = makeLeg(-0.13);
+    const rightLegRig = makeLeg(0.13);
+
+    // Upper Body Pivot at Hip Level (y = 0.84) for natural chair reclining
+    const upperBodyPivot = new THREE.Group();
+    upperBodyPivot.position.set(0, 0.84, 0);
+    bodyPivot.add(upperBodyPivot);
 
     // Torso (Gore-Tex Hardshell Jacket with shoulder panels, storm collar & folded hood)
     const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.195, 0.165, 0.56, 14), jacketMat);
     torso.scale.set(1.08, 1.0, 0.86);
-    torso.position.y = 1.12;
+    torso.position.y = 0.28;
     torso.castShadow = true;
-    bodyPivot.add(torso);
+    upperBodyPivot.add(torso);
 
     const shoulderYoke = new THREE.Mesh(new THREE.CylinderGeometry(0.205, 0.200, 0.12, 14), jacketDarkMat);
     shoulderYoke.scale.set(1.08, 1.0, 0.88);
-    shoulderYoke.position.y = 1.35;
-    bodyPivot.add(shoulderYoke);
+    shoulderYoke.position.y = 0.51;
+    upperBodyPivot.add(shoulderYoke);
 
     const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.098, 0.115, 0.10, 12), jacketMat);
-    collar.position.y = 1.44;
-    bodyPivot.add(collar);
+    collar.position.y = 0.60;
+    upperBodyPivot.add(collar);
 
     const foldedHood = new THREE.Mesh(new THREE.SphereGeometry(0.115, 10, 8), jacketMat);
     foldedHood.scale.set(1.15, 0.62, 0.85);
-    foldedHood.position.set(0, 1.44, -0.10);
-    bodyPivot.add(foldedHood);
+    foldedHood.position.set(0, 0.60, -0.10);
+    upperBodyPivot.add(foldedHood);
 
-    // Arms with shoulder caps & outdoor gloves
+    // Arms with articulated Elbow Joint (shoulder -> upperArm -> elbowPivot -> forearm & glove)
     const makeArm = (sx) => {
       const armG = new THREE.Group();
-      armG.position.set(sx, 1.35, 0);
+      armG.position.set(sx, 0.51, 0);
       const shoulder = new THREE.Mesh(new THREE.SphereGeometry(0.074, 10, 8), jacketDarkMat);
-      const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.066, 0.054, 0.50, 10), jacketMat);
-      sleeve.position.y = -0.24;
-      sleeve.castShadow = true;
-      const glove = new THREE.Mesh(new THREE.SphereGeometry(0.052, 8, 8), jacketDarkMat);
-      glove.position.y = -0.51;
-      armG.add(shoulder, sleeve, glove);
-      bodyPivot.add(armG);
-      return armG;
-    };
-    const leftArm = makeArm(-0.245);
-    const rightArm = makeArm(0.245);
+      const upperArm = new THREE.Mesh(new THREE.CylinderGeometry(0.066, 0.058, 0.26, 10), jacketMat);
+      upperArm.position.y = -0.13;
+      upperArm.castShadow = true;
+      armG.add(shoulder, upperArm);
 
-    // Head, Neck & Ribbed Knit Beanie
+      const elbowPivot = new THREE.Group();
+      elbowPivot.position.set(0, -0.25, 0);
+      const elbow = new THREE.Mesh(new THREE.SphereGeometry(0.056, 8, 8), jacketMat);
+      const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.048, 0.24, 10), jacketMat);
+      forearm.position.y = -0.12;
+      forearm.castShadow = true;
+      const glove = new THREE.Mesh(new THREE.SphereGeometry(0.050, 8, 8), jacketDarkMat);
+      glove.position.y = -0.25;
+      elbowPivot.add(elbow, forearm, glove);
+      armG.add(elbowPivot);
+
+      upperBodyPivot.add(armG);
+      return { shoulder: armG, elbow: elbowPivot };
+    };
+    const leftArmRig = makeArm(-0.245);
+    const rightArmRig = makeArm(0.245);
+
+    // Head Pivot at Neck Level so head stays level when reclining back in the chair
+    const headPivot = new THREE.Group();
+    headPivot.position.set(0, 0.62, 0);
+    upperBodyPivot.add(headPivot);
+
     const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.064, 0.08, 10), skinMat);
-    neck.position.y = 1.46;
-    bodyPivot.add(neck);
+    neck.position.y = 0.0;
+    headPivot.add(neck);
 
     const head = new THREE.Mesh(new THREE.SphereGeometry(0.132, 16, 14), skinMat);
     head.scale.set(0.95, 1.04, 0.98);
-    head.position.y = 1.56;
+    head.position.y = 0.10;
     head.castShadow = true;
-    bodyPivot.add(head);
+    headPivot.add(head);
 
     const beanie = new THREE.Mesh(new THREE.SphereGeometry(0.140, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.58), beanieMat);
-    beanie.position.y = 1.58;
+    beanie.position.y = 0.12;
     const beanieCuff = new THREE.Mesh(new THREE.TorusGeometry(0.132, 0.018, 6, 18), beanieMat);
     beanieCuff.rotation.x = Math.PI / 2;
-    beanieCuff.position.y = 1.595;
-    bodyPivot.add(beanie, beanieCuff);
+    beanieCuff.position.y = 0.135;
+    headPivot.add(beanie, beanieCuff);
 
     // 야간 등산로 전용 이마 헤드랜턴 하우징 & 스포트라이트
     const hlCase = new THREE.Mesh(
       new THREE.BoxGeometry(0.064, 0.036, 0.032),
       new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5, metalness: 0.4 })
     );
-    hlCase.position.set(0, 1.61, 0.138);
+    hlCase.position.set(0, 0.15, 0.138);
     headlampBulbMat = new THREE.MeshStandardMaterial({
       color: 0xe2e8f0, emissive: 0xfff3c4, emissiveIntensity: 0.0, roughness: 0.2
     });
     const hlBulb = new THREE.Mesh(new THREE.CircleGeometry(0.014, 10), headlampBulbMat);
-    hlBulb.position.set(0, 1.61, 0.156);
+    hlBulb.position.set(0, 0.15, 0.156);
     headlampGlow = new THREE.Sprite(new THREE.SpriteMaterial({
       map: texSoftGlow, color: 0xfff4d6, transparent: true, opacity: 0.0,
       blending: THREE.AdditiveBlending, depthWrite: false
     }));
-    headlampGlow.position.set(0, 1.61, 0.17);
+    headlampGlow.position.set(0, 0.15, 0.17);
     headlampGlow.scale.set(0.32, 0.32, 1);
-    bodyPivot.add(hlCase, hlBulb, headlampGlow);
+    headPivot.add(hlCase, hlBulb, headlampGlow);
 
     headlampSpot = new THREE.SpotLight(0xfff4d6, 0.0, 44, Math.PI * 0.25, 0.58, 1.35);
     headlampTarget = new THREE.Object3D();
@@ -4546,33 +5244,40 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
     scene.add(headlampTarget);
     headlampSpot.target = headlampTarget;
 
-    // 65L Backpacking Pack + Head Lid + Rolled Foam Pad + Strapped Trekking Poles (텐트 설치 시 자동으로 내려둠)
+    // 65L Backpacking Pack + Head Lid + Rolled Foam Pad + Strapped Trekking Poles (텐트 설치 또는 의자 착석 시 자동으로 내려둠)
     const packGroup = new THREE.Group();
     const pack = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.58, 0.24), packMat);
-    pack.position.set(0, 1.18, -0.22);
+    pack.position.set(0, 0.34, -0.22);
     pack.castShadow = true;
     packGroup.add(pack);
 
     const packTop = new THREE.Mesh(new THREE.CylinderGeometry(0.155, 0.155, 0.35, 12), jacketDarkMat);
     packTop.rotation.z = Math.PI / 2;
-    packTop.position.set(0, 1.48, -0.22);
+    packTop.position.set(0, 0.64, -0.22);
     packGroup.add(packTop);
 
     const foamPad = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.072, 0.46, 12), padMat);
     foamPad.rotation.z = Math.PI / 2;
-    foamPad.position.set(0, 0.86, -0.26);
+    foamPad.position.set(0, 0.02, -0.26);
     packGroup.add(foamPad);
 
     // 배낭 측면에 결속된 접이식 카본 트레킹 폴 한 쌍
     [-0.19, 0.19].forEach(px => {
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.009, 0.007, 0.68, 6), poleMat);
-      pole.position.set(px, 1.24, -0.25);
+      pole.position.set(px, 0.40, -0.25);
       pole.rotation.x = 0.08;
       packGroup.add(pole);
     });
-    bodyPivot.add(packGroup);
+    upperBodyPivot.add(packGroup);
 
-    playerParts = { bodyPivot, leftLeg, rightLeg, leftArm, rightArm, torso, packGroup };
+    playerParts = {
+      bodyPivot, upperBodyPivot, headPivot,
+      leftLeg: leftLegRig.hip, leftKnee: leftLegRig.knee,
+      rightLeg: rightLegRig.hip, rightKnee: rightLegRig.knee,
+      leftArm: leftArmRig.shoulder, leftElbow: leftArmRig.elbow,
+      rightArm: rightArmRig.shoulder, rightElbow: rightArmRig.elbow,
+      torso, packGroup
+    };
     scene.add(playerGroup);
   }
 
@@ -5766,6 +6471,15 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
     tentLanternLight.position.set(0, lanternY - 0.14, lanternZ);
     tentGroup.add(tentLanternLight);
 
+    // ⑥ 야간 텐트 외곽 소프트 블룸 오라 (어두운 밤 호박빛 투과광이 부드럽게 번지는 연출)
+    tentOuterBloom = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: texSoftGlow, color: 0xffa94d, transparent: true, opacity: 0.0,
+      blending: THREE.AdditiveBlending, depthWrite: false
+    }));
+    tentOuterBloom.position.set(0, 0.88, 0.05);
+    tentOuterBloom.scale.set(5.4, 3.8, 1);
+    tentGroup.add(tentOuterBloom);
+
     // ③ 설경 시 텐트 지붕 위 적설 덮개 (Snow Cap — 외피 바깥쪽에만 밀착해 실내 침투 차단)
     tentSnowCapGroup = new THREE.Group();
     const tSnowMat = new THREE.MeshStandardMaterial({
@@ -6042,6 +6756,9 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
     if (tentLanternGlow && tentLanternGlow.material) {
       tentLanternGlow.material.opacity = isOn ? (isNightOrDusk ? 0.78 : 0.35) : 0.0;
     }
+    if (tentOuterBloom && tentOuterBloom.material) {
+      tentOuterBloom.material.opacity = (isOn && isNightOrDusk && !state.insideTent) ? 0.34 : 0.0;
+    }
     if (tentFlyMatRef) {
       if (isOn && isNightOrDusk) {
         tentFlyMatRef.emissive.setHex(0xff8c32);
@@ -6115,31 +6832,193 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
     const surf = getSurfaceHeightAt(cx, cz, playerPos.y + 1.6);
 
     chairGroup = new THREE.Group();
-    const frameMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.78, roughness: 0.34 });
-    const fabricMat = new THREE.MeshStandardMaterial({ color: 0xb45309, map: texRipstop, roughness: 0.78, side: THREE.DoubleSide });
-    const capMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.9 });
 
-    // 경량 백패킹 체어(헬리녹스 스타일) 프레임 & 원단 시트
-    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.04, 0.46), fabricMat);
-    seat.position.set(0, 0.40, 0.02);
-    seat.rotation.x = -0.14;
-    seat.castShadow = true; seat.receiveShadow = true;
-    const back = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.56, 0.04), fabricMat);
-    back.position.set(0, 0.66, -0.22);
-    back.rotation.x = -0.26;
-    back.castShadow = true;
-    chairGroup.add(seat, back);
-
-    [[-0.24, -0.18], [0.24, -0.18], [-0.24, 0.20], [0.24, 0.20]].forEach(([lx, lz]) => {
-      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.44, 6), frameMat);
-      leg.position.set(lx, 0.21, lz);
-      leg.rotation.z = lx > 0 ? -0.14 : 0.14;
-      leg.rotation.x = lz > 0 ? 0.14 : -0.14;
-      leg.castShadow = true;
-      const foot = new THREE.Mesh(new THREE.SphereGeometry(0.018, 6, 6), capMat);
-      foot.position.set(lx * 1.12, 0.018, lz * 1.12);
-      chairGroup.add(leg, foot);
+    // 헬리녹스 체어원 스타일 경량 백패킹 체어 재질 (아노다이징 알루미늄 DAC 폴 + 코듀라 립스탑 + 메쉬 + 보강 슬리브)
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0x3b82f6, metalness: 0.78, roughness: 0.28 });
+    const hubMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.45, roughness: 0.52 });
+    const fabricMat = new THREE.MeshStandardMaterial({
+      color: 0xc26d2d, map: texRipstop, normalMap: texRipstopNormal,
+      normalScale: new THREE.Vector2(0.8, 0.8), roughness: 0.76, side: THREE.DoubleSide
     });
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85, side: THREE.DoubleSide });
+    const meshMat = new THREE.MeshStandardMaterial({
+      color: 0x111827, roughness: 0.9, transparent: true, opacity: 0.62, side: THREE.DoubleSide
+    });
+    const footMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.92 });
+
+    // 1) 바닥 접지 소프트 그림자
+    const chairShadow = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.85, 0.85),
+      new THREE.MeshBasicMaterial({ map: texSoftGlow, color: 0x000000, transparent: true, opacity: 0.34, depthWrite: false })
+    );
+    chairShadow.rotation.x = -Math.PI / 2;
+    chairShadow.position.y = 0.012;
+    chairGroup.add(chairShadow);
+
+    // 2) 경량 알루미늄 스파이더 허브 & 4방향 다리/상단 폴대 구조
+    const addStrut = (pA, pB, r, mat) => {
+      const dir = new THREE.Vector3().subVectors(pB, pA);
+      const len = dir.length();
+      const mesh = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 8), mat);
+      mesh.position.copy(pA).addScaledVector(dir, 0.5);
+      mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+      mesh.castShadow = true;
+      chairGroup.add(mesh);
+    };
+
+    const hubL = new THREE.Vector3(-0.17, 0.23, -0.02);
+    const hubR = new THREE.Vector3(0.17, 0.23, -0.02);
+    addStrut(hubL, hubR, 0.015, hubMat);
+
+    // 4개 지면 다리 + 볼형 진흙 빠짐 방지 고무 피트
+    const legSpecs = [
+      { hub: hubL, foot: new THREE.Vector3(-0.26, 0.018, 0.23) },
+      { hub: hubR, foot: new THREE.Vector3(0.26, 0.018, 0.23) },
+      { hub: hubL, foot: new THREE.Vector3(-0.24, 0.018, -0.25) },
+      { hub: hubR, foot: new THREE.Vector3(0.24, 0.018, -0.25) }
+    ];
+    legSpecs.forEach(({ hub, foot }) => {
+      addStrut(hub, foot, 0.010, poleMat);
+      const rubberFoot = new THREE.Mesh(new THREE.SphereGeometry(0.022, 10, 8), footMat);
+      rubberFoot.scale.set(1.1, 0.85, 1.1);
+      rubberFoot.position.copy(foot);
+      chairGroup.add(rubberFoot);
+    });
+
+    // 원단 4개 꼭짓점(상단 등받이 좌우 & 하단 좌판 앞쪽 좌우)을 지탱하는 상부 폴대
+    const topL = new THREE.Vector3(-0.27, 0.72, -0.26);
+    const topR = new THREE.Vector3(0.27, 0.72, -0.26);
+    const botL = new THREE.Vector3(-0.28, 0.37, 0.24);
+    const botR = new THREE.Vector3(0.28, 0.37, 0.24);
+
+    [hubL, hubR].forEach(h => {
+      const joint = new THREE.Mesh(new THREE.CylinderGeometry(0.020, 0.020, 0.055, 10), hubMat);
+      joint.rotation.z = Math.PI / 2;
+      joint.position.copy(h);
+      chairGroup.add(joint);
+    });
+    addStrut(hubL, topL, 0.010, poleMat);
+    addStrut(hubR, topR, 0.010, poleMat);
+    addStrut(hubL, botL, 0.010, poleMat);
+    addStrut(hubR, botR, 0.010, poleMat);
+
+    // 3) 4개 폴대 꼭짓점에 팽팽하게 걸린 3D 곡면 해먹 원단 시트 (쌍선형 보간 + 인체공학적 깊숙한 처짐)
+    const segU = 18, segV = 22;
+    const seatGeo = new THREE.BufferGeometry();
+    const positions = [];
+    const uvs = [];
+    const indices = [];
+    const edgePts = [];
+
+    const evalSeatPoint = (u, v) => {
+      // u: 0(좌) ~ 1(우), v: 0(등받이 상단) ~ 1(좌판 앞끝)
+      const topX = topL.x * (1 - u) + topR.x * u;
+      const topY = topL.y * (1 - u) + topR.y * u;
+      const topZ = topL.z * (1 - u) + topR.z * u;
+
+      const botX = botL.x * (1 - u) + botR.x * u;
+      const botY = botL.y * (1 - u) + botR.y * u;
+      const botZ = botL.z * (1 - u) + botR.z * u;
+
+      // 허리-엉덩이 꺾임(v ≈ 0.56)을 자연스러운 곡선으로 표현
+      const bendV = Math.pow(v, 1.38);
+      const liftZ = Math.sin(v * Math.PI) * 0.14;
+      let px = topX * (1 - v) + botX * v;
+      let py = topY * (1 - bendV) + botY * bendV;
+      let pz = topZ * (1 - bendV) + botZ * bendV - liftZ;
+
+      // 해먹 원단 특유의 중앙 처짐 & 몸을 감싸는 측면 볼스터(Side Bolster)
+      const uArch = Math.sin(u * Math.PI);
+      const vArch = Math.sin(v * Math.PI);
+      const hammockSag = uArch * vArch;
+      py -= hammockSag * 0.088;
+      pz -= hammockSag * 0.068;
+      // 측면 날개가 바깥으로 살짝 감싸 올라오는 입체감
+      px += (u - 0.5) * 0.065 * vArch;
+
+      return new THREE.Vector3(px, py, pz);
+    };
+
+    for (let j = 0; j <= segV; j++) {
+      const v = j / segV;
+      for (let i = 0; i <= segU; i++) {
+        const u = i / segU;
+        const p = evalSeatPoint(u, v);
+        positions.push(p.x, p.y, p.z);
+        uvs.push(u, v);
+      }
+    }
+    for (let j = 0; j < segV; j++) {
+      for (let i = 0; i < segU; i++) {
+        const a = j * (segU + 1) + i;
+        const b = a + 1;
+        const c = (j + 1) * (segU + 1) + i;
+        const d = c + 1;
+        indices.push(a, c, b, b, c, d);
+      }
+    }
+    seatGeo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    seatGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    seatGeo.setIndex(indices);
+    seatGeo.computeVertexNormals();
+
+    const seatMesh = new THREE.Mesh(seatGeo, fabricMat);
+    seatMesh.castShadow = true;
+    seatMesh.receiveShadow = true;
+    chairGroup.add(seatMesh);
+
+    // 4) 원단 테두리 블랙 웨빙 파이핑(Piping) 마감선
+    for (let i = 0; i <= segU; i++) edgePts.push(evalSeatPoint(i / segU, 0));
+    for (let j = 1; j <= segV; j++) edgePts.push(evalSeatPoint(1, j / segV));
+    for (let i = segU - 1; i >= 0; i--) edgePts.push(evalSeatPoint(i / segU, 1));
+    for (let j = segV - 1; j >= 0; j--) edgePts.push(evalSeatPoint(0, j / segV));
+    const pipingMesh = new THREE.Mesh(
+      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(edgePts, true), 64, 0.009, 6, true),
+      trimMat
+    );
+    chairGroup.add(pipingMesh);
+
+    // 5) 좌우 통기성 메쉬 사이드 패널 & 4개 꼭짓점 코듀라 보강 폴 포켓 슬리브
+    [0.14, 0.86].forEach(uSide => {
+      const mPts = [];
+      for (let k = 0; k <= 8; k++) {
+        const v = 0.22 + (k / 8) * 0.56;
+        const p = evalSeatPoint(uSide, v);
+        p.y += 0.004;
+        p.z += 0.004;
+        mPts.push(p);
+      }
+      const stripGeo = new THREE.PlaneGeometry(0.085, 0.36, 2, 8);
+      const sp = stripGeo.attributes.position;
+      for (let idx = 0; idx < sp.count; idx++) {
+        const ly = (sp.getY(idx) + 0.18) / 0.36;
+        const lx = sp.getX(idx);
+        const center = evalSeatPoint(uSide + lx * 0.8, 0.22 + (1 - ly) * 0.56);
+        sp.setXYZ(idx, center.x, center.y + 0.003, center.z + 0.003);
+      }
+      stripGeo.computeVertexNormals();
+      chairGroup.add(new THREE.Mesh(stripGeo, meshMat));
+    });
+
+    [
+      { tip: topL, base: hubL },
+      { tip: topR, base: hubR },
+      { tip: botL, base: hubL },
+      { tip: botR, base: hubR }
+    ].forEach(({ tip, base }) => {
+      const dir = new THREE.Vector3().subVectors(base, tip).normalize();
+      const pocket = new THREE.Mesh(new THREE.CylinderGeometry(0.021, 0.025, 0.075, 10), trimMat);
+      pocket.position.copy(tip).addScaledVector(dir, 0.025);
+      pocket.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+      chairGroup.add(pocket);
+    });
+
+    // 6) 상단 헤드레스트 패드 & 벨크로 스트랩 디테일
+    const headPad = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.065, 0.024), trimMat);
+    const headCenter = evalSeatPoint(0.5, 0.05);
+    headPad.position.set(headCenter.x, headCenter.y, headCenter.z + 0.008);
+    headPad.rotation.x = -0.32;
+    chairGroup.add(headPad);
 
     chairGroup.position.set(cx, surf.y, cz);
     chairGroup.rotation.y = playerYaw;
@@ -6190,6 +7069,7 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
     tentLanternLight = null;
     tentLanternBulbMat = null;
     tentLanternGlow = null;
+    tentOuterBloom = null;
     tentSnowCapGroup = null;
 
     state.tentPitched = false;
@@ -6439,126 +7319,146 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
       blending: THREE.AdditiveBlending, depthWrite: false
     }));
     scene.add(dustPoints);
+
+    // ⑤ 설경 바닥 눈보라(Spindrift): 능선·고원 지면을 낮게 스치며 흩날리는 설원 눈보라 입자 & 얇은 눈안개
+    const sdCount = 420;
+    const sdPos = new Float32Array(sdCount * 3);
+    for (let i = 0; i < sdCount; i++) {
+      sdPos[i * 3] = (Math.random() - 0.5) * 44;
+      sdPos[i * 3 + 1] = 0.06 + Math.random() * 1.45;
+      sdPos[i * 3 + 2] = (Math.random() - 0.5) * 44;
+    }
+    spindriftGeo = new THREE.BufferGeometry();
+    spindriftGeo.setAttribute('position', new THREE.BufferAttribute(sdPos, 3));
+    spindriftPoints = new THREE.Points(spindriftGeo, new THREE.PointsMaterial({
+      color: 0xf4f9ff, size: 0.22, map: texSoftGlow, transparent: true, opacity: 0.62, depthWrite: false
+    }));
+    spindriftPoints.visible = false;
+    scene.add(spindriftPoints);
+
+    spindriftWisps = [];
+    for (let wi = 0; wi < 16; wi++) {
+      const wMat = new THREE.SpriteMaterial({
+        map: texCloudPuff, color: 0xf1f7ff, transparent: true, opacity: 0.0, depthWrite: false
+      });
+      const sp = new THREE.Sprite(wMat);
+      sp.scale.set(9.5 + (wi % 4) * 3.5, 1.35 + (wi % 3) * 0.45, 1);
+      sp.userData = {
+        ox: (hash2D(wi * 3.1, 1.7) - 0.5) * 36,
+        oz: (hash2D(wi * 5.7, 2.3) - 0.5) * 36,
+        speed: 4.5 + hash2D(wi, 6.2) * 5.5,
+        phase: wi * 0.9
+      };
+      sp.visible = false;
+      scene.add(sp);
+      spindriftWisps.push(sp);
+    }
   }
 
   function buildAtmosphericCinematicDetails() {
-    // 1) ④ 눈밭 & 모래사장 발자국 풀(Footprint Decal Pool)
+    // ③ 추운 날 야외 입김 파티클 풀
+    breathParticles = [];
+    for (let i = 0; i < 12; i++) {
+      const bp = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: texCloudPuff, color: 0xf1f5f9, transparent: true, opacity: 0.0, depthWrite: false
+      }));
+      bp.visible = false;
+      bp.userData = { age: 0, dur: 1.5, vel: new THREE.Vector3() };
+      scene.add(bp);
+      breathParticles.push(bp);
+    }
+
+    // ④ 눈밭 & 모래사장 발자국 풀
     footprintPool = [];
-    const fpGeo = new THREE.PlaneGeometry(0.24, 0.42);
+    const fpGeo = new THREE.PlaneGeometry(0.24, 0.44);
     fpGeo.rotateX(-Math.PI / 2);
     for (let i = 0; i < 48; i++) {
-      const mat = new THREE.MeshBasicMaterial({
-        map: texFootprint, transparent: true, opacity: 0.0, depthWrite: false,
-        polygonOffset: true, polygonOffsetFactor: -2
-      });
-      const m = new THREE.Mesh(fpGeo, mat);
-      m.visible = false;
-      m.userData = { age: 99, maxAge: 18.0, baseOp: 0.55 };
-      scene.add(m);
-      footprintPool.push(m);
+      const fp = new THREE.Mesh(fpGeo, new THREE.MeshBasicMaterial({
+        map: texFootprint, color: 0x9fb6cc, transparent: true, opacity: 0.0, depthWrite: false
+      }));
+      fp.visible = false;
+      fp.userData = { age: 0, maxAge: 16.0, baseOp: 0.5 };
+      scene.add(fp);
+      footprintPool.push(fp);
     }
 
-    // 2) ⑤ 소나기 지면·데크 빗방울 물웅덩이 파문 풀(Rain Splash Ripples)
+    // ⑤ 소나기 지면·데크 빗방울 파문 풀
     rainRipplePool = [];
-    const ripGeo = new THREE.RingGeometry(0.05, 0.085, 18);
+    const ripGeo = new THREE.RingGeometry(0.055, 0.085, 14);
     ripGeo.rotateX(-Math.PI / 2);
     for (let i = 0; i < 36; i++) {
-      const mat = new THREE.MeshBasicMaterial({
+      const rip = new THREE.Mesh(ripGeo, new THREE.MeshBasicMaterial({
         color: 0xe2e8f0, transparent: true, opacity: 0.0, side: THREE.DoubleSide, depthWrite: false
-      });
-      const m = new THREE.Mesh(ripGeo, mat);
-      m.visible = false;
-      m.userData = { age: 99, dur: 0.55 };
-      scene.add(m);
-      rainRipplePool.push(m);
+      }));
+      rip.visible = false;
+      rip.userData = { age: 0, dur: 0.5 };
+      scene.add(rip);
+      rainRipplePool.push(rip);
     }
 
-    // 3) ⑤ 카메라 렌즈 물방울 2D 오버레이 초기화
+    // ⑤ 소나기 카메라 렌즈 물방울 2D 오버레이 초기화
     lensRainCanvas = document.getElementById('lens-rain-canvas');
     if (lensRainCanvas) {
       lensRainCanvas.width = window.innerWidth;
       lensRainCanvas.height = window.innerHeight;
       lensRainCtx = lensRainCanvas.getContext('2d');
       lensDrops = [];
-      for (let i = 0; i < 42; i++) {
+      for (let i = 0; i < 26; i++) {
         lensDrops.push({
-          x: Math.random(), y: Math.random(),
-          r: 2.5 + Math.random() * 6.5,
-          vy: 0.03 + Math.random() * 0.09,
+          x: Math.random(),
+          y: Math.random(),
+          r: 2.5 + Math.random() * 5.5,
+          vy: 0.045 + Math.random() * 0.095,
           life: Math.random(),
-          edgeBias: Math.random() > 0.28
+          edgeBias: i % 3 !== 0
         });
       }
     }
 
-    // 4) ③ 추운 날 입김 스프라이트 풀(Cold Breath Pool)
-    breathParticles = [];
-    for (let i = 0; i < 16; i++) {
-      const sp = new THREE.Sprite(new THREE.SpriteMaterial({
-        map: texCloudPuff, color: 0xf1f5f9, transparent: true, opacity: 0.0, depthWrite: false
-      }));
-      sp.visible = false;
-      sp.userData = { age: 99, dur: 1.5, vel: new THREE.Vector3() };
-      scene.add(sp);
-      breathParticles.push(sp);
-    }
-
-    // 5) ⑦ 일출·노을 햇살 빛줄기(Volumetric God Rays)
+    // ⑦ 일출·노을 햇살 빛줄기(God Rays)
     godRayMeshes = [];
-    const rayGeo = new THREE.PlaneGeometry(14, 72);
-    const raySpecs = [
-      // 운해봉 정상 암봉 사이
-      { pos: new THREE.Vector3(-14, 24, -6), sc: [1.1, 1.1] },
-      { pos: new THREE.Vector3(16, 26, -8), sc: [1.2, 1.15] },
-      { pos: new THREE.Vector3(-26, 28, 10), sc: [1.3, 1.2] },
-      { pos: new THREE.Vector3(24, 24, 14), sc: [1.1, 1.05] },
-      // 솔바람령 능선
-      { pos: new THREE.Vector3(SEONJARYEONG_CENTER.x - 45, SEONJARYEONG_CENTER.y + 32, SEONJARYEONG_CENTER.z - 30), sc: [1.6, 1.3] },
-      { pos: new THREE.Vector3(SEONJARYEONG_CENTER.x + 35, SEONJARYEONG_CENTER.y + 30, SEONJARYEONG_CENTER.z - 18), sc: [1.5, 1.25] },
-      // 여명 해변 소나무 숲 사이
-      { pos: new THREE.Vector3(BEACH_CENTER.x - 24, BEACH_CENTER.y + 22, BEACH_CENTER.z - 22), sc: [0.95, 0.9] },
-      { pos: new THREE.Vector3(BEACH_CENTER.x + 18, BEACH_CENTER.y + 22, BEACH_CENTER.z - 24), sc: [0.95, 0.9] },
-      { pos: new THREE.Vector3(BEACH_CENTER.x - 4, BEACH_CENTER.y + 24, BEACH_CENTER.z - 26), sc: [1.05, 0.95] }
+    const rayAnchors = [
+      new THREE.Vector3(-18, 22, -16), new THREE.Vector3(24, 24, -14), new THREE.Vector3(0, 26, 26),
+      new THREE.Vector3(BEACH_CENTER.x - 28, BEACH_CENTER.y + 22, BEACH_CENTER.z - 22),
+      new THREE.Vector3(BEACH_CENTER.x + 26, BEACH_CENTER.y + 22, BEACH_CENTER.z - 18)
     ];
-    raySpecs.forEach((spec, idx) => {
+    rayAnchors.forEach((pos, idx) => {
       const mat = new THREE.MeshBasicMaterial({
-        map: texGodRay, color: 0xffd28a, transparent: true, opacity: 0.0,
+        map: texGodRay, color: 0xffd29d, transparent: true, opacity: 0.0,
         blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false
       });
       const g = new THREE.Group();
-      const p1 = new THREE.Mesh(rayGeo, mat);
-      const p2 = new THREE.Mesh(rayGeo, mat);
+      const p1 = new THREE.Mesh(new THREE.PlaneGeometry(24, 130), mat);
+      const p2 = new THREE.Mesh(new THREE.PlaneGeometry(24, 130), mat);
       p2.rotation.y = Math.PI * 0.5;
       g.add(p1, p2);
-      g.position.copy(spec.pos);
-      g.scale.set(spec.sc[0], spec.sc[1], spec.sc[0]);
-      g.userData = { mat, phase: idx * 1.17 };
+      g.position.copy(pos);
+      g.visible = false;
+      g.userData = { mat, phase: idx * 1.3 };
       scene.add(g);
       godRayMeshes.push(g);
     });
 
-    // 6) ⑧ 산봉우리를 감아 도는 능선 안개 띠(Orographic Mist)
+    // ⑧ 산봉우리를 감아 도는 능선 안개 띠(Orographic Mist)
     orographicMistSprites = [];
-    for (let i = 0; i < 28; i++) {
-      const isSeon = i >= 14;
-      const mat = new THREE.SpriteMaterial({
-        map: texCloudPuff, color: 0xf8fafc, transparent: true, opacity: 0.22, depthWrite: false
-      });
-      const sp = new THREE.Sprite(mat);
-      const ang = (i % 14) * ((Math.PI * 2) / 14) + hash2D(i, 2.7) * 0.35;
-      const rad = isSeon ? (65 + hash2D(i, 5.1) * 95) : (26 + hash2D(i, 5.1) * 42);
-      const cx = isSeon ? SEONJARYEONG_CENTER.x : SUMMIT_CENTER.x;
-      const cz = isSeon ? SEONJARYEONG_CENTER.z : SUMMIT_CENTER.z;
-      const baseY = isSeon
-        ? (SEONJARYEONG_CENTER.y + 3 + hash2D(i, 8.3) * 14)
-        : (SUMMIT_CENTER.y - 4 + hash2D(i, 8.3) * 14);
-      const sc = isSeon ? (42 + hash2D(i, 3.9) * 34) : (22 + hash2D(i, 3.9) * 20);
-      sp.scale.set(sc * 2.4, sc * 0.52, 1);
-      sp.position.set(cx + Math.cos(ang) * rad, baseY, cz + Math.sin(ang) * rad);
+    for (let i = 0; i < 10; i++) {
+      const isSeon = i >= 5;
+      const cx = isSeon ? SEONJARYEONG_CENTER.x : 0;
+      const cz = isSeon ? SEONJARYEONG_CENTER.z : 0;
+      const baseY = isSeon ? SEONJARYEONG_CENTER.y + 8 + (i - 5) * 4 : -14 + i * 5;
+      const baseOp = 0.22;
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: texCloudPuff, color: 0xf8fafc, transparent: true, opacity: baseOp, depthWrite: false
+      }));
+      const sc = isSeon ? 72 : 54;
+      sp.scale.set(sc * 2.2, sc * 0.45, 1);
       sp.userData = {
-        cx, cz, rad, baseY, ang,
-        speed: (isSeon ? 0.045 : 0.065) * (0.7 + hash2D(i, 6.2) * 0.6),
-        baseOp: isSeon ? 0.22 : 0.24
+        cx, cz,
+        rad: isSeon ? (135 + (i - 5) * 28) : (48 + i * 16),
+        ang: (i / 5) * Math.PI * 2,
+        speed: (i % 2 === 0 ? 1 : -1) * (0.018 + (i % 3) * 0.008),
+        baseY,
+        baseOp
       };
       scene.add(sp);
       orographicMistSprites.push(sp);
@@ -6905,29 +7805,66 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
     if (fireflyPoints) fireflyPoints.material.opacity = (p.night > 0.5 && !isRain && !isSnow) ? 0.85 : 0.0;
     const lampOn = p.night > 0.12 || activePreset === 'sunset';
     deckNightLights.forEach(dl => {
-      dl.mat.emissiveIntensity = lampOn ? 2.2 : 0.0;
-      dl.glow.material.opacity = lampOn ? 0.65 : 0.0;
+      dl.mat.emissiveIntensity = lampOn ? 2.4 : 0.0;
+      dl.glow.material.opacity = lampOn ? (p.night > 0.5 ? 0.82 : 0.55) : 0.0;
+      dl.glow.scale.setScalar(p.night > 0.5 ? 1.38 : 0.95);
     });
 
     // ④ 해변 스트링 라이트(알전구) · ⑤ 해수면 해무 · ⑥ 조수 웅덩이 · ⑦ 원경 선박 항해등 갱신
     const stringLightOn = p.night > 0.12 || activePreset === 'sunset' || activePreset === 'sunrise';
     beachStringLights.forEach(sl => {
-      sl.mat.emissiveIntensity = stringLightOn ? (p.night > 0.5 ? 2.8 : 1.65) : 0.12;
-      sl.glow.material.opacity = stringLightOn ? (p.night > 0.5 ? 0.72 : 0.38) : 0.0;
+      sl.mat.emissiveIntensity = stringLightOn ? (p.night > 0.5 ? 3.1 : 1.75) : 0.12;
+      sl.glow.material.opacity = stringLightOn ? (p.night > 0.5 ? 0.86 : 0.44) : 0.0;
+      sl.glow.scale.setScalar(p.night > 0.5 ? 1.18 : 0.78);
     });
-    const seaMistOp = (activePreset === 'sunrise' || isClouds) ? (isRain ? 0.12 : 0.26) : (p.night > 0.6 ? 0.06 : 0.08);
+
+    const mistOp = (activePreset === 'sunrise' || isClouds) ? (p.night > 0.5 ? 0.08 : 0.24) : (isRain ? 0.18 : 0.04);
     coastalMistSprites.forEach(sp => {
-      sp.material.color.copy(horC).lerp(new THREE.Color(0xf8fafc), 0.65);
-      sp.material.opacity = seaMistOp;
+      sp.material.color.copy(horC).lerp(new THREE.Color(0xf8fafc), 0.72);
+      sp.material.opacity = mistOp;
     });
-    tidePoolMats.forEach(mat => {
-      mat.color.copy(horC).lerp(midC, 0.55);
+    tidePoolMats.forEach(tm => {
+      tm.color.copy(midC).lerp(horC, 0.35);
     });
     distantShips.forEach(sg => {
       if (sg.userData && sg.userData.navLight) {
-        sg.userData.navLight.material.opacity = p.night > 0.25 ? 0.92 : 0.0;
+        sg.userData.navLight.material.opacity = p.night > 0.25 ? 0.85 : 0.0;
       }
     });
+
+    // ④ 능선·고원 위 움직이는 구름 그림자(Moving Cloud Shadows) 강도 동기화
+    const dayShadowReady = p.night < 0.35 && !isRain && !isSnow;
+    cloudShadowUniforms.uCloudShadowStrength.value = dayShadowReady ? (isClouds ? 0.88 : 0.52) : 0.0;
+
+    // ⑥ 시간대·날씨별 시네마틱 필름 컬러 그레이딩 & 비네트 톤 보강
+    const filmEl = document.getElementById('film-grade-overlay');
+    const vigEl = document.getElementById('cinema-vignette');
+    if (filmEl) {
+      if (isSnow) {
+        filmEl.style.background = 'linear-gradient(180deg, rgba(205,228,255,0.22) 0%, rgba(240,248,255,0.08) 55%, rgba(65,95,135,0.20) 100%)';
+        filmEl.style.opacity = '0.32';
+      } else if (isRain) {
+        filmEl.style.background = 'linear-gradient(180deg, rgba(70,95,120,0.28) 0%, rgba(45,65,85,0.12) 55%, rgba(18,28,42,0.34) 100%)';
+        filmEl.style.opacity = '0.36';
+      } else if (activePreset === 'sunrise') {
+        filmEl.style.background = 'linear-gradient(180deg, rgba(255,176,105,0.28) 0%, rgba(255,228,185,0.10) 50%, rgba(35,48,82,0.24) 100%)';
+        filmEl.style.opacity = '0.38';
+      } else if (activePreset === 'sunset') {
+        filmEl.style.background = 'linear-gradient(180deg, rgba(255,120,70,0.30) 0%, rgba(220,95,120,0.14) 50%, rgba(28,22,52,0.32) 100%)';
+        filmEl.style.opacity = '0.42';
+      } else if (activePreset === 'night') {
+        filmEl.style.background = 'radial-gradient(circle at 50% 35%, rgba(95,140,210,0.14) 0%, rgba(14,24,48,0.28) 70%, rgba(6,10,22,0.42) 100%)';
+        filmEl.style.opacity = '0.44';
+      } else {
+        filmEl.style.background = 'linear-gradient(180deg, rgba(180,220,255,0.16) 0%, rgba(255,250,235,0.05) 55%, rgba(40,65,90,0.14) 100%)';
+        filmEl.style.opacity = '0.24';
+      }
+    }
+    if (vigEl) {
+      vigEl.style.background = p.night > 0.5
+        ? 'radial-gradient(ellipse at center, rgba(0,0,0,0) 50%, rgba(4,8,18,0.48) 100%)'
+        : 'radial-gradient(ellipse at center, rgba(0,0,0,0) 58%, rgba(6,10,18,0.30) 100%)';
+    }
 
     // Cloud sea opacity
     cloudSprites.forEach(sp => {
@@ -6957,7 +7894,23 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
     updateSnowClearanceForTent();
     if (massifForestMat) massifForestMat.color.setHex(isSnow ? 0xe0ebf5 : 0xb2c9a6);
 
-    scene.traverse(obj => {
+    // ⑤ 설경 상고대(서리꽃) & 바닥 눈보라(Spindrift) 활성화
+    for (let i = 0; i < alpineFrostMats.length; i++) {
+      const fm = alpineFrostMats[i];
+      fm.mat.color.setHex(isSnow ? fm.snowHex : fm.origHex);
+      fm.mat.emissive.setHex(isSnow ? 0x3b5875 : 0x000000);
+      fm.mat.emissiveIntensity = isSnow ? 0.16 : 0.0;
+    }
+    for (let i = 0; i < hoarfrostGroups.length; i++) {
+      hoarfrostGroups[i].visible = isSnow;
+    }
+    const isHighlandSnow = isSnow && state.location !== 'beach';
+    if (spindriftPoints) spindriftPoints.visible = isHighlandSnow;
+    for (let i = 0; i < spindriftWisps.length; i++) {
+      spindriftWisps[i].visible = isHighlandSnow;
+    }
+
+    scene.traverse((obj) => {
       if (!obj.isMesh || !obj.userData) return;
       const ud = obj.userData;
       if (ud.isSummitGround || ud.isSeonjaryeongGround || ud.isBeachGround || ud.isTrailGround) {
@@ -6975,109 +7928,112 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
           colAttr.array.set(isSnow ? ud._snowColors : ud._origColors);
           colAttr.needsUpdate = true;
         }
+        // 원경 산맥 단수(1~4단)에 따라 시간대별 대기·지평선 색감을 은은하게 입혀 공기 원근법 극대화
+        if (ud.rangeTier > 0 && obj.material) {
+          const hazeMix = Math.min(0.42, ud.rangeTier * 0.095);
+          obj.material.color.setHex(0xffffff).lerp(fogC, hazeMix);
+        }
       }
     });
 
-    if (trailWeatherMats && trailWeatherMats.stoneStepMat) {
-      trailWeatherMats.stoneStepMat.roughness = isRain ? 0.34 : (isSnow ? 0.72 : 0.90);
-      trailWeatherMats.stoneStepMat.color.setHex(isRain ? 0x6b7280 : (isSnow ? 0xd8e2ec : 0x9ca3af));
-      trailWeatherMats.woodStepMat.roughness = isRain ? 0.32 : 0.88;
-      trailWeatherMats.woodStepMat.color.setHex(isRain ? 0x4a3525 : (isSnow ? 0xb6bec8 : 0x6e513a));
-      trailWeatherMats.deckMat.roughness = isRain ? 0.30 : 0.84;
-      trailWeatherMats.crownMat.color.setHex(isSnow ? 0xdde8f0 : 0xc2d8b8);
-    }
+    if (summitGrassMat) summitGrassMat.color.setHex(isSnow ? 0xdfe9f3 : 0xffffff);
+    if (seonSilverGrassMat) seonSilverGrassMat.color.setHex(isSnow ? 0xe8eff6 : 0xe6d69c);
+    if (seonWaveGrassMat) seonWaveGrassMat.color.setHex(isSnow ? 0xe8eff6 : 0xe8d9a2);
+    if (trailWeatherMats.crownMat) trailWeatherMats.crownMat.color.setHex(isSnow ? 0xe4eef8 : 0xc2d8b8);
+    if (trailBroadleafMat) trailBroadleafMat.color.setHex(isSnow ? 0xe6eef7 : 0xffffff);
+    if (trailWeatherMats.mossRockMat) trailWeatherMats.mossRockMat.roughness = isRain ? 0.34 : 0.88;
+    if (trailWeatherMats.stoneStepMat) trailWeatherMats.stoneStepMat.roughness = isRain ? 0.36 : 0.90;
+    if (trailWeatherMats.woodStepMat) trailWeatherMats.woodStepMat.roughness = isRain ? 0.34 : 0.88;
+    if (trailWeatherMats.deckMat) trailWeatherMats.deckMat.roughness = isRain ? 0.32 : 0.84;
 
     if (tentFlyMatRef) {
       tentFlyMatRef.roughness = isRain ? 0.22 : (isSnow ? 0.58 : 0.48);
       tentFlyMatRef.metalness = isRain ? 0.14 : 0.06;
     }
+    if (tentSnowCapGroup) tentSnowCapGroup.visible = isSnow;
+    updateTentLanternVisuals();
 
-    if (seonSilverGrassMat) {
-      seonSilverGrassMat.color.setHex(isSnow ? 0xeaf2f8 : 0xe6d69c);
-    }
     if (wetSandUniforms) {
       wetSandUniforms.uSkyColor.value.copy(midC);
       wetSandUniforms.uHorizonColor.value.copy(horC);
       wetSandUniforms.uSunDir.value.copy(sunDir);
       wetSandUniforms.uSunColor.value.copy(sunC);
       wetSandUniforms.uNightFactor.value = p.night;
-      wetSandUniforms.uOpacity.value = isSnow ? 0.42 : 0.84;
+      wetSandUniforms.uOpacity.value = isSnow ? 0.52 : 0.84;
     }
-    if (tentSnowCapGroup) tentSnowCapGroup.visible = isSnow;
-    updateTentLanternVisuals();
-
-    const mistMult = isClouds ? 1.45 : (isRain || isSnow ? 1.15 : 0.72);
     orographicMistSprites.forEach(sp => {
-      sp.material.color.copy(horC).lerp(new THREE.Color(p.night > 0.6 ? 0x334155 : 0xf8fafc), 0.68);
-      sp.material.opacity = sp.userData.baseOp * mistMult * (p.night > 0.6 ? 0.35 : 1.0);
+      sp.material.color.copy(horC).lerp(new THREE.Color(p.night > 0.6 ? 0x334155 : 0xf8fafc), 0.72);
+      sp.material.opacity = sp.userData.baseOp * (isClouds ? 1.45 : (isRain || isSnow ? 1.25 : 0.85)) * (p.night > 0.6 ? 0.45 : 1.0);
     });
 
-    // Update HUD labels & active buttons
-    const locTitles = {
+    // HUD & Control Panel Sync
+    const locTitle = document.getElementById('loc-title');
+    const envSub = document.getElementById('env-sub');
+    const clockText = document.getElementById('clock-text');
+    const altText = document.getElementById('alt-text');
+    const timeLabelMap = { sunrise: '일출', noon: '한낮', sunset: '노을', night: '별밤' };
+    const weatherLabelMap = { clear: '맑음', clouds: '운해', rain: '소나기', snow: '설경' };
+    const locLabelMap = {
       summit: '청령산 운해봉 1,708m',
       seonjaryeong: '청풍고원 솔바람령 1,157m',
       trail: '청령산 운해봉 등산로',
-      beach: '여명 노지 해변 캠핑장'
+      beach: '동해 여명 노지 해변'
     };
-    const wLabels = { clear: '맑음', clouds: '운해', rain: '소나기', snow: '설경' };
-    const tLabels = { sunrise: '일출', noon: '한낮', sunset: '노을', night: '별밤' };
-    document.getElementById('loc-title').textContent = locTitles[state.location] || locTitles.summit;
-    document.getElementById('alt-text').textContent = `고도 ${state.currentAltitude.toLocaleString()}m`;
-    document.getElementById('clock-text').textContent = state.liveSync ? `📡 ${kst.str}` : `🕒 ${tLabels[activePreset]}`;
-    document.getElementById('env-sub').textContent = state.liveSync && state.liveApiConnected
-      ? `${state.liveWeatherLabel} · ${state.tempC}°C · 바람 ${state.windMs}m/s`
-      : `${tLabels[activePreset]} · ${wLabels[state.weather]}`;
 
-    const syncBtn = document.getElementById('btn-live-sync');
-    const syncBadge = document.getElementById('live-sync-badge');
-    if (syncBtn) syncBtn.classList.toggle('btn-active', state.liveSync);
-    if (syncBadge) syncBadge.textContent = state.liveSync ? 'ON' : 'OFF';
-    document.querySelectorAll('.time-btn').forEach(b => b.classList.toggle('btn-active', !state.liveSync && b.dataset.time === activePreset));
-    document.querySelectorAll('.weather-btn').forEach(b => b.classList.toggle('btn-active', !state.liveSync && b.dataset.weather === state.weather));
+    if (locTitle) locTitle.textContent = locLabelMap[state.location] || '청령산 운해봉 1,708m';
+    if (envSub) {
+      const wLabel = state.liveSync && state.liveApiConnected
+        ? `${state.liveWeatherLabel} · ${state.tempC}°C · 바람 ${state.windMs}m/s`
+        : `${timeLabelMap[activePreset] || activePreset} · ${weatherLabelMap[state.weather] || state.weather}`;
+      envSub.textContent = state.liveSync ? `실시간 기상 · ${wLabel}` : `수동 환경 · ${wLabel}`;
+    }
+    if (clockText) clockText.textContent = state.liveSync ? `📡 ${kst.str}` : `🕒 ${timeLabelMap[activePreset] || ''}`;
+    if (altText) altText.textContent = `고도 ${state.currentAltitude.toLocaleString()}m`;
+
+    const liveBtn = document.getElementById('btn-live-sync');
+    const liveBadge = document.getElementById('live-sync-badge');
+    if (liveBtn) liveBtn.classList.toggle('btn-active', state.liveSync);
+    if (liveBadge) liveBadge.textContent = state.liveSync ? 'ON' : 'OFF';
+
+    document.querySelectorAll('.time-btn').forEach(b => b.classList.toggle('btn-active', b.dataset.time === activePreset));
+    document.querySelectorAll('.weather-btn').forEach(b => b.classList.toggle('btn-active', b.dataset.weather === state.weather));
     updateAudioMix();
   }
 
   function setupInputs() {
     const panel = document.getElementById('control-panel');
     if (panel) panel.style.display = state.panelOpen ? 'flex' : 'none';
-
-    window.addEventListener('keydown', (e) => {
-      keys[e.code] = true;
-    });
-    window.addEventListener('keyup', (e) => {
-      keys[e.code] = false;
-    });
-
-    // Camera orbit & zoom (Mouse + Touch) + 3D Chair click/tap to sit
     const dom = renderer.domElement;
-    const chairRaycaster = new THREE.Raycaster();
-    const pointerNDC = new THREE.Vector2();
-    let pointerDownX = 0, pointerDownY = 0;
 
+    window.addEventListener('keydown', (e) => { keys[e.code] = true; });
+    window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+
+    const clickRaycaster = new THREE.Raycaster();
+    const pointerNdc = new THREE.Vector2();
     const hitTestChair = (clientX, clientY) => {
       if (!state.chairPitched || !chairGroup || state.insideTent) return false;
       const rect = dom.getBoundingClientRect();
-      pointerNDC.x = ((clientX - rect.left) / rect.width) * 2 - 1;
-      pointerNDC.y = -((clientY - rect.top) / rect.height) * 2 + 1;
-      chairRaycaster.setFromCamera(pointerNDC, camera);
-      return chairRaycaster.intersectObject(chairGroup, true).length > 0;
+      pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      clickRaycaster.setFromCamera(pointerNdc, camera);
+      return clickRaycaster.intersectObject(chairGroup, true).length > 0;
     };
 
+    let mouseDownX = 0, mouseDownY = 0;
     dom.addEventListener('mousedown', (e) => {
+      if (e.button !== 0) return;
       camState.dragging = true;
       camState.lastX = e.clientX;
       camState.lastY = e.clientY;
-      pointerDownX = e.clientX;
-      pointerDownY = e.clientY;
+      mouseDownX = e.clientX;
+      mouseDownY = e.clientY;
     });
     window.addEventListener('mouseup', (e) => {
-      const wasDragging = camState.dragging;
+      if (!camState.dragging) return;
       camState.dragging = false;
-      if (wasDragging && e.target === dom) {
-        const moved = Math.hypot(e.clientX - pointerDownX, e.clientY - pointerDownY);
-        if (moved < 8 && hitTestChair(e.clientX, e.clientY)) {
-          toggleSitOnChair();
-        }
+      const moved = Math.hypot(e.clientX - mouseDownX, e.clientY - mouseDownY);
+      if (moved < 6 && e.target === dom && hitTestChair(e.clientX, e.clientY)) {
+        toggleSitOnChair();
       }
     });
     window.addEventListener('mousemove', (e) => {
@@ -7387,6 +8343,7 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
 
     skyUniforms.uTime.value = t;
     oceanUniforms.uTime.value = t;
+    cloudShadowUniforms.uCloudShadowTime.value = t;
     if (wetSandUniforms) wetSandUniforms.uTime.value = t;
 
     // 1) Player movement
@@ -7500,21 +8457,60 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
       playerGroup.rotation.y = playerYaw;
       playerGroup.visible = !state.insideTent && state.camMode !== 'first';
       if (playerParts.packGroup) {
-        playerParts.packGroup.visible = !state.tentPitched;
+        playerParts.packGroup.visible = !state.tentPitched && !state.sitting;
       }
+      const poseLerp = Math.min(1, dt * 12);
       if (state.sitting) {
-        playerParts.bodyPivot.position.y = -0.26;
-        playerParts.leftLeg.rotation.x = -1.25;
-        playerParts.rightLeg.rotation.x = -1.25;
-        playerParts.leftArm.rotation.x = -0.35;
-        playerParts.rightArm.rotation.x = -0.35;
+        // 헬리녹스 체어원 해먹 시트에 깊숙이 등을 기대어 앉는 편안한 착석 포즈
+        const breath = Math.sin(t * 1.6) * 0.012;
+        playerParts.bodyPivot.position.y += (-0.42 - playerParts.bodyPivot.position.y) * poseLerp;
+        playerParts.bodyPivot.position.z += (-0.05 - playerParts.bodyPivot.position.z) * poseLerp;
+
+        playerParts.upperBodyPivot.rotation.x += ((-0.35 + breath) - playerParts.upperBodyPivot.rotation.x) * poseLerp;
+        playerParts.headPivot.rotation.x += ((0.24 - breath * 0.5) - playerParts.headPivot.rotation.x) * poseLerp;
+
+        // 허벅지는 시트 앞쪽을 자연스럽게 따라가고, 무릎을 살짝 벌린 채 종아리를 내려 등산화가 지면에 안착
+        playerParts.leftLeg.rotation.x += (-1.52 - playerParts.leftLeg.rotation.x) * poseLerp;
+        playerParts.rightLeg.rotation.x += (-1.52 - playerParts.rightLeg.rotation.x) * poseLerp;
+        playerParts.leftLeg.rotation.y += (0.14 - playerParts.leftLeg.rotation.y) * poseLerp;
+        playerParts.rightLeg.rotation.y += (-0.14 - playerParts.rightLeg.rotation.y) * poseLerp;
+        playerParts.leftKnee.rotation.x += (1.32 - playerParts.leftKnee.rotation.x) * poseLerp;
+        playerParts.rightKnee.rotation.x += (1.32 - playerParts.rightKnee.rotation.x) * poseLerp;
+
+        // 팔꿈치를 굽혀 두 손을 허벅지 위에 편안하게 올려놓은 휴식 자세
+        playerParts.leftArm.rotation.x += (-0.28 - playerParts.leftArm.rotation.x) * poseLerp;
+        playerParts.rightArm.rotation.x += (-0.28 - playerParts.rightArm.rotation.x) * poseLerp;
+        playerParts.leftArm.rotation.z += (0.15 - playerParts.leftArm.rotation.z) * poseLerp;
+        playerParts.rightArm.rotation.z += (-0.15 - playerParts.rightArm.rotation.z) * poseLerp;
+        playerParts.leftElbow.rotation.x += (-0.95 - playerParts.leftElbow.rotation.x) * poseLerp;
+        playerParts.rightElbow.rotation.x += (-0.95 - playerParts.rightElbow.rotation.x) * poseLerp;
+        playerParts.leftElbow.rotation.z += (-0.18 - playerParts.leftElbow.rotation.z) * poseLerp;
+        playerParts.rightElbow.rotation.z += (0.18 - playerParts.rightElbow.rotation.z) * poseLerp;
       } else {
-        playerParts.bodyPivot.position.y = isMoving ? Math.abs(Math.sin(walkCycle)) * 0.055 : Math.sin(t * 2.0) * 0.012;
+        const targetBob = isMoving ? Math.abs(Math.sin(walkCycle)) * 0.055 : Math.sin(t * 2.0) * 0.012;
+        playerParts.bodyPivot.position.y += (targetBob - playerParts.bodyPivot.position.y) * poseLerp;
+        playerParts.bodyPivot.position.z += (0 - playerParts.bodyPivot.position.z) * poseLerp;
+
+        const targetLean = isMoving ? 0.06 : 0;
+        playerParts.upperBodyPivot.rotation.x += (targetLean - playerParts.upperBodyPivot.rotation.x) * poseLerp;
+        playerParts.headPivot.rotation.x += (-targetLean * 0.6 - playerParts.headPivot.rotation.x) * poseLerp;
+
         const swing = isMoving ? Math.sin(walkCycle) * 0.58 : 0;
         playerParts.leftLeg.rotation.x = swing;
         playerParts.rightLeg.rotation.x = -swing;
+        playerParts.leftLeg.rotation.y += (0 - playerParts.leftLeg.rotation.y) * poseLerp;
+        playerParts.rightLeg.rotation.y += (0 - playerParts.rightLeg.rotation.y) * poseLerp;
+        playerParts.leftKnee.rotation.x = isMoving ? Math.max(0, -swing) * 0.72 + 0.08 : 0;
+        playerParts.rightKnee.rotation.x = isMoving ? Math.max(0, swing) * 0.72 + 0.08 : 0;
+
         playerParts.leftArm.rotation.x = -swing * 0.7;
         playerParts.rightArm.rotation.x = swing * 0.7;
+        playerParts.leftArm.rotation.z += (0.04 - playerParts.leftArm.rotation.z) * poseLerp;
+        playerParts.rightArm.rotation.z += (-0.04 - playerParts.rightArm.rotation.z) * poseLerp;
+        playerParts.leftElbow.rotation.x = isMoving ? -Math.max(0, swing) * 0.42 - 0.14 : -0.10;
+        playerParts.rightElbow.rotation.x = isMoving ? -Math.max(0, -swing) * 0.42 - 0.14 : -0.10;
+        playerParts.leftElbow.rotation.z += (0 - playerParts.leftElbow.rotation.z) * poseLerp;
+        playerParts.rightElbow.rotation.z += (0 - playerParts.rightElbow.rotation.z) * poseLerp;
       }
     }
     pushMyMultiplayerState(false, isMoving);
@@ -7542,8 +8538,12 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
     } else if (state.camMode === 'first') {
       const headBob = isMoving ? Math.sin(walkCycle * 2) * 0.036 : Math.sin(t * 1.8) * 0.006;
       const swayX = isMoving ? Math.cos(walkCycle) * 0.018 : 0;
-      const eyeY = (state.sitting ? 1.24 : 1.62) + headBob;
-      desiredCamPos.set(playerPos.x + Math.cos(camState.yaw) * swayX, playerPos.y + eyeY, playerPos.z - Math.sin(camState.yaw) * swayX);
+      const eyeY = (state.sitting ? 1.12 : 1.62) + headBob;
+      desiredCamPos.set(
+        playerPos.x + Math.cos(camState.yaw) * swayX,
+        playerPos.y + eyeY,
+        playerPos.z - Math.sin(camState.yaw) * swayX
+      );
       const lookDir = new THREE.Vector3(
         -Math.sin(camState.yaw) * Math.cos(camState.pitch),
         -Math.sin(camState.pitch),
@@ -7556,29 +8556,30 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
       smoothCamTarget.copy(desiredCamLook);
       camInitialized = true;
     } else {
-      desiredCamLook.set(playerPos.x, playerPos.y + 1.38, playerPos.z);
+      const focusY = state.sitting ? 1.02 : 1.38;
+      desiredCamLook.set(playerPos.x, playerPos.y + focusY, playerPos.z);
       const horiz = Math.cos(camState.pitch) * camState.dist;
-      const cx = desiredCamLook.x + Math.sin(camState.yaw) * horiz;
-      const cz = desiredCamLook.z + Math.cos(camState.yaw) * horiz;
-      let cy = desiredCamLook.y + Math.sin(camState.pitch) * camState.dist;
-      const minCamY = getGroundHeight(cx, cz) + 0.45;
-      if (cy < minCamY) cy = minCamY;
-      desiredCamPos.set(cx, cy, cz);
-
-      if (!camInitialized || smoothCamPos.distanceTo(desiredCamPos) > 45) {
+      desiredCamPos.set(
+        desiredCamLook.x + Math.sin(camState.yaw) * horiz,
+        desiredCamLook.y + Math.sin(camState.pitch) * camState.dist,
+        desiredCamLook.z + Math.cos(camState.yaw) * horiz
+      );
+      const camGroundY = getGroundHeight(desiredCamPos.x, desiredCamPos.z) + 0.35;
+      if (desiredCamPos.y < camGroundY) desiredCamPos.y = camGroundY;
+      if (!camInitialized) {
         smoothCamPos.copy(desiredCamPos);
         smoothCamTarget.copy(desiredCamLook);
         camInitialized = true;
       } else {
-        const damp = 1.0 - Math.exp(-13.5 * dt);
-        smoothCamPos.lerp(desiredCamPos, damp);
-        smoothCamTarget.lerp(desiredCamLook, damp);
+        const camLerp = Math.min(1, dt * 10);
+        smoothCamPos.lerp(desiredCamPos, camLerp);
+        smoothCamTarget.lerp(desiredCamLook, camLerp);
       }
       camera.position.copy(smoothCamPos);
       camera.lookAt(smoothCamTarget);
     }
 
-    // 하늘 돔과 밤하늘을 항상 카메라 눈높이에 동기화해 해변·고원·정상 어디서나 수평선이 정확히 맞닿도록 유지
+    // 스카이돔·별·은하수가 카메라 위치를 실시간 추적해 고도(1,708m · 1,157m · 해변)와 무관하게 수평선 정렬 유지
     if (skyMesh) skyMesh.position.copy(camera.position);
     if (starsPoints) starsPoints.position.copy(camera.position);
     if (milkyWayPoints) milkyWayPoints.position.copy(camera.position);
@@ -7710,6 +8711,14 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
     if (campfireLight) {
       campfireLight.intensity = 1.9 + Math.sin(t * 14) * 0.35 + Math.cos(t * 23) * 0.2;
     }
+    if (campfireBloomCore && campfireBloomHalo) {
+      const isDarkFire = skyUniforms ? skyUniforms.uNightFactor.value > 0.15 : false;
+      const pulse = 1.0 + Math.sin(t * 11) * 0.08 + Math.cos(t * 17) * 0.05;
+      campfireBloomCore.scale.set(2.4 * pulse, 2.4 * pulse, 1);
+      campfireBloomCore.material.opacity = (isDarkFire ? 0.58 : 0.28) * pulse;
+      campfireBloomHalo.scale.set(6.8 * pulse, 5.4 * pulse, 1);
+      campfireBloomHalo.material.opacity = (isDarkFire ? 0.34 : 0.14) * pulse;
+    }
     campfireFlames.forEach((fl, i) => {
       fl.scale.set(1 + Math.sin(t * 12 + i) * 0.14, 0.9 + Math.cos(t * 16 + i) * 0.24, 1 + Math.sin(t * 11 + i) * 0.14);
     });
@@ -7777,100 +8786,119 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
       precipPoints.position.set(playerPos.x, playerPos.y - 4, playerPos.z);
     }
 
-    // Floating atmospheric dust motes
-    if (dustPoints) {
-      dustPoints.position.set(playerPos.x, playerPos.y, playerPos.z);
-      dustPoints.rotation.y = t * 0.03;
+    // ⑤ 설경 바닥 눈보라(Spindrift) — 지면을 낮게 스치며 빠르게 흐르는 눈보라 입자 & 눈안개 띠
+    if (spindriftPoints && spindriftPoints.visible && spindriftGeo) {
+      const sdArr = spindriftGeo.attributes.position.array;
+      const windBlow = (state.location === 'seonjaryeong' ? 11.5 : 8.2) * dt;
+      for (let i = 0; i < sdArr.length; i += 3) {
+        sdArr[i] += windBlow;
+        sdArr[i + 2] += Math.sin(t * 2.2 + i * 0.13) * 1.8 * dt;
+        sdArr[i + 1] = 0.08 + (Math.sin(t * 3.1 + i) * 0.5 + 0.5) * 1.15;
+        if (sdArr[i] > 22) sdArr[i] -= 44;
+        if (sdArr[i + 2] > 22) sdArr[i + 2] -= 44;
+        if (sdArr[i + 2] < -22) sdArr[i + 2] += 44;
+      }
+      spindriftGeo.attributes.position.needsUpdate = true;
+      spindriftPoints.position.set(playerPos.x, playerPos.y, playerPos.z);
+
+      for (let i = 0; i < spindriftWisps.length; i++) {
+        const sp = spindriftWisps[i];
+        const u = sp.userData;
+        u.ox += u.speed * dt;
+        if (u.ox > 20) u.ox = -20;
+        const wx = playerPos.x + u.ox;
+        const wz = playerPos.z + u.oz + Math.sin(t * 1.4 + u.phase) * 2.0;
+        const wy = getGroundHeight(wx, wz) + 0.42;
+        sp.position.set(wx, wy, wz);
+        const edgeFade = 1.0 - Math.min(1, Math.abs(u.ox) / 20);
+        sp.material.opacity = edgeFade * (state.location === 'seonjaryeong' ? 0.24 : 0.18);
+      }
     }
 
+    // 환경 동적 디테일 (계곡 계류·폭포 물보라·산악 리본·풍력발전기·운해·억새·새·야간 헤드랜턴)
     const isNightSky = skyUniforms ? skyUniforms.uNightFactor.value > 0.45 : false;
-
-    // 풍력발전기 블레이드 회전 & 항공장애등(기상 레이더 포함) 야간 점멸
-    const windSpeedMult = Math.max(0.6, state.windMs / 4.5);
+    if (trailStreamUniforms) trailStreamUniforms.uTime.value = t;
+    for (let i = 0; i < trailWaterfallSprays.length; i++) {
+      const sp = trailWaterfallSprays[i];
+      const u = sp.userData;
+      const p = (t * 0.55 + u.phase) % 1;
+      sp.position.set(u.base.x + u.driftX * p, u.base.y + Math.sin(p * Math.PI) * 1.45, u.base.z + u.driftZ * p);
+      sp.scale.setScalar(1.2 + p * 2.4);
+      sp.material.opacity = Math.sin(p * Math.PI) * 0.32;
+    }
+    for (let i = 0; i < trailRibbons.length; i++) {
+      const rib = trailRibbons[i];
+      rib.rotation.y = rib.userData.baseRotY + Math.sin(t * 4.2 + rib.userData.phase) * 0.42;
+      rib.rotation.z = Math.cos(t * 3.4 + rib.userData.phase) * 0.18;
+    }
     for (let i = 0; i < windTurbineRotors.length; i++) {
-      const r = windTurbineRotors[i];
-      r.rotation.z -= dt * r.userData.speed * windSpeedMult;
+      windTurbineRotors[i].rotation.z -= windTurbineRotors[i].userData.speed * dt;
     }
     for (let i = 0; i < turbineBeacons.length; i++) {
-      const b = turbineBeacons[i];
-      const pulse = Math.sin(t * 2.6 + b.phase) > 0.25 ? 1.0 : 0.08;
-      const nightBoost = isNightSky ? 1.0 : 0.15;
-      b.mat.emissiveIntensity = 0.2 + pulse * 2.4 * nightBoost;
-      b.glow.material.opacity = isNightSky ? pulse * 0.85 : 0.0;
+      const tb = turbineBeacons[i];
+      const blink = isNightSky ? (Math.sin(t * 2.6 + tb.phase) > 0.15 ? 1.0 : 0.15) : 0.0;
+      tb.mat.emissiveIntensity = 0.2 + blink * 2.6;
+      tb.glow.material.opacity = blink * 0.85;
     }
-
-    // 운해 & 계곡 운무 천천히 이동
     for (let i = 0; i < cloudSprites.length; i++) {
       const sp = cloudSprites[i];
-      sp.position.x = sp.userData.baseX + Math.sin(t * 0.04 * sp.userData.speed + i) * 42;
+      sp.position.x = sp.userData.baseX + Math.sin(t * 0.04 * sp.userData.speed + i) * 38;
     }
-
-    // 정상 풀 & 솔바람령 억새 바람결 흔들림
     for (let i = 0; i < summitGrassTufts.length; i++) {
-      const tf = summitGrassTufts[i];
-      tf.rotation.z = Math.sin(t * 2.2 + tf.userData.phase) * 0.10;
+      const gt = summitGrassTufts[i];
+      gt.rotation.z = Math.sin(t * 2.4 + gt.userData.phase) * 0.08;
     }
+
+    // ⑧ 솔바람령 억새밭 바람결 파도(Wave Field) 갱신
+    const liveWindNorm = Math.max(0.65, Math.min(2.3, (state.windMs || 4.5) / 4.2));
+    const weatherWindBoost = (state.weather === 'snow' || state.weather === 'rain') ? 1.45 : 1.0;
+    const seonWindPower = liveWindNorm * weatherWindBoost;
+    seonWaveUniforms.uTime.value = t;
+    seonWaveUniforms.uWindStrength.value = seonWindPower;
+
     for (let i = 0; i < seonjaryeongGrassTufts.length; i++) {
-      const tf = seonjaryeongGrassTufts[i];
-      const wave = Math.sin(t * 2.4 - tf.position.x * 0.06 + tf.userData.phase);
-      tf.rotation.z = wave * 0.14 * windSpeedMult;
+      const gt = seonjaryeongGrassTufts[i];
+      const proj = gt.position.x * 0.86 + gt.position.z * 0.51;
+      const cross = -gt.position.x * 0.51 + gt.position.z * 0.86;
+      const gustWave = Math.sin(proj * 0.062 - t * 2.25 * seonWindPower + Math.sin(cross * 0.025) * 1.4);
+      gt.rotation.z = -(0.06 + (gustWave * 0.5 + 0.5) * 0.24) * seonWindPower;
     }
 
-    // 절벽 상공 독수리 & 해변 갈매기 선회 비행
-    for (let i = 0; i < eagleGroups.length; i++) {
-      const eg = eagleGroups[i];
+    eagleGroups.forEach(eg => {
       const u = eg.userData;
-      u.angle += dt * u.speed;
-      eg.position.set(Math.cos(u.angle) * u.radius, u.baseY + Math.sin(t * 0.7 + i) * 2.4, Math.sin(u.angle) * u.radius);
+      u.angle += u.speed * dt;
+      eg.position.set(Math.cos(u.angle) * u.radius, u.baseY + Math.sin(t * 0.8 + u.angle) * 2.5, Math.sin(u.angle) * u.radius);
       eg.rotation.y = -u.angle;
-      const flap = Math.sin(t * 4.2 + i * 1.7) * 0.22;
+      const flap = Math.sin(t * 4.5 + u.angle) * 0.18;
       u.lw.rotation.z = flap;
       u.rw.rotation.z = -flap;
-    }
-    for (let i = 0; i < seagullGroups.length; i++) {
-      const gg = seagullGroups[i];
+    });
+    seagullGroups.forEach(gg => {
       const u = gg.userData;
-      u.angle += dt * u.speed;
-      gg.position.set(
-        BEACH_CENTER.x + Math.cos(u.angle) * u.radius,
-        u.baseY + Math.sin(t * 1.1 + i) * 1.6,
-        BEACH_CENTER.z + 18 + Math.sin(u.angle) * u.radius * 0.75
-      );
+      u.angle += u.speed * dt;
+      gg.position.set(BEACH_CENTER.x + Math.cos(u.angle) * u.radius, u.baseY + Math.sin(t * 1.4 + u.angle) * 1.8, BEACH_CENTER.z + 18 + Math.sin(u.angle) * u.radius * 0.65);
       gg.rotation.y = -u.angle;
-      const flap = Math.sin(t * 6.8 + i * 1.3) * 0.34;
+      const flap = Math.sin(t * 7.2 + u.angle) * 0.32;
       u.lw.rotation.z = flap;
       u.rw.rotation.z = -flap;
-    }
-
-    // 야간 해변 솔숲 반딧불이 부유
-    if (fireflyPoints && fireflyGeo && isNightSky && state.weather !== 'rain' && state.weather !== 'snow') {
+    });
+    if (fireflyPoints && fireflyGeo && isNightSky) {
       const fArr = fireflyGeo.attributes.position.array;
       for (let i = 0; i < fArr.length; i += 3) {
-        fArr[i + 1] += Math.sin(t * 1.8 + i) * dt * 0.25;
+        fArr[i + 1] += Math.sin(t * 2.2 + i) * 0.004;
       }
       fireflyGeo.attributes.position.needsUpdate = true;
     }
-
-    // ② 등산로 전용 야간 헤드랜턴 스포트라이트
     if (headlampSpot && headlampTarget) {
-      const hlOn = state.location === 'trail' && isNightSky && !state.insideTent;
-      headlampSpot.intensity = hlOn ? 4.2 : 0.0;
-      if (headlampBulbMat) headlampBulbMat.emissiveIntensity = hlOn ? 2.8 : 0.0;
-      if (headlampGlow) headlampGlow.material.opacity = hlOn ? 0.85 : 0.0;
-      if (hlOn) {
-        if (state.camMode === 'first') {
-          headlampSpot.position.copy(camera.position);
-          const fwd = new THREE.Vector3();
-          camera.getWorldDirection(fwd);
-          headlampTarget.position.copy(camera.position).addScaledVector(fwd, 14);
-        } else {
-          headlampSpot.position.set(playerPos.x, playerPos.y + 1.62, playerPos.z);
-          headlampTarget.position.set(
-            playerPos.x + Math.sin(playerYaw) * 12,
-            playerPos.y + 0.25,
-            playerPos.z + Math.cos(playerYaw) * 12
-          );
-        }
+      const hlActive = isNightSky && !state.insideTent && state.location !== 'beach';
+      headlampSpot.intensity = hlActive ? 2.6 : 0.0;
+      if (headlampBulbMat) headlampBulbMat.emissiveIntensity = hlActive ? 2.8 : 0.0;
+      if (headlampGlow) headlampGlow.material.opacity = hlActive ? 0.72 : 0.0;
+      if (hlActive) {
+        const dirX = state.camMode === 'first' ? -Math.sin(camState.yaw) : Math.sin(playerYaw);
+        const dirZ = state.camMode === 'first' ? -Math.cos(camState.yaw) : Math.cos(playerYaw);
+        headlampSpot.position.set(playerPos.x, playerPos.y + 1.56, playerPos.z);
+        headlampTarget.position.set(playerPos.x + dirX * 14, playerPos.y + 0.5, playerPos.z + dirZ * 14);
         headlampTarget.updateMatrixWorld();
       }
     }
@@ -8057,7 +9085,7 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
       scene = new THREE.Scene();
       scene.fog = new THREE.FogExp2(0xd8a88e, 0.00044);
 
-      camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.1, 32000);
+      camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.1, 45000);
       renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
       renderer.setSize(window.innerWidth, window.innerHeight);
       renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
