@@ -151,9 +151,9 @@
           <div class="text-[11px] font-semibold text-slate-300 mb-1.5">시간대 (수동 전환)</div>
           <div class="grid grid-cols-4 gap-1">
             <button data-time="sunrise" class="time-btn btn-ui rounded-lg py-1.5 border border-white/10 bg-white/5">일출</button>
-            <button data-time="noon" class="time-btn btn-ui rounded-lg py-1.5 border border-white/10 bg-white/5">한낮</button>
-            <button data-time="sunset" class="time-btn btn-ui rounded-lg py-1.5 border border-white/10 bg-white/5">노을</button>
-            <button data-time="night" class="time-btn btn-ui rounded-lg py-1.5 border border-white/10 bg-white/5">별밤</button>
+            <button data-time="noon" class="time-btn btn-ui rounded-lg py-1.5 border border-white/10 bg-white/5">낮</button>
+            <button data-time="sunset" class="time-btn btn-ui rounded-lg py-1.5 border border-white/10 bg-white/5">일몰</button>
+            <button data-time="night" class="time-btn btn-ui rounded-lg py-1.5 border border-white/10 bg-white/5">밤</button>
           </div>
         </div>
 
@@ -162,9 +162,9 @@
           <div class="text-[11px] font-semibold text-slate-300 mb-1.5">날씨 & 대기 (수동 전환)</div>
           <div class="grid grid-cols-4 gap-1">
             <button data-weather="clear" class="weather-btn btn-ui rounded-lg py-1.5 border border-white/10 bg-white/5">맑음</button>
-            <button data-weather="clouds" class="weather-btn btn-ui rounded-lg py-1.5 border border-white/10 bg-white/5">운해</button>
-            <button data-weather="rain" class="weather-btn btn-ui rounded-lg py-1.5 border border-white/10 bg-white/5">소나기</button>
-            <button data-weather="snow" class="weather-btn btn-ui rounded-lg py-1.5 border border-white/10 bg-white/5">설경</button>
+            <button data-weather="clouds" class="weather-btn btn-ui rounded-lg py-1.5 border border-white/10 bg-white/5">구름</button>
+            <button data-weather="rain" class="weather-btn btn-ui rounded-lg py-1.5 border border-white/10 bg-white/5">비</button>
+            <button data-weather="snow" class="weather-btn btn-ui rounded-lg py-1.5 border border-white/10 bg-white/5">눈</button>
           </div>
         </div>
 
@@ -180,14 +180,14 @@
 
         <!-- Tent & Camp Actions -->
         <div class="grid grid-cols-2 gap-1.5 pt-1 border-t border-white/10">
-          <button id="btn-toggle-tent" class="btn-ui rounded-xl py-2 px-2 font-semibold border border-white/15 bg-white/10">⛺ 텐트 설치</button>
-          <button id="btn-toggle-chair" class="btn-ui rounded-xl py-2 px-2 font-semibold border border-sky-400/35 bg-sky-500/15 text-sky-200">🪑 의자 설치</button>
-          <button id="btn-enter-tent" class="btn-ui rounded-xl py-2 px-2 font-semibold border border-emerald-400/40 bg-emerald-500/20 text-emerald-200">🏕️ 텐트 들어가기</button>
-          <button id="btn-toggle-door" class="btn-ui rounded-xl py-2 px-2 font-semibold border border-amber-400/40 bg-amber-500/15 text-amber-200">🚪 텐트 문 닫기</button>
-          <button id="btn-toggle-lantern" class="btn-ui btn-active col-span-2 rounded-xl py-2 px-2 font-semibold border border-amber-300/45 bg-amber-500/20 text-amber-100">🏮 텐트 조명 ON</button>
+          <button id="btn-toggle-tent" class="btn-ui min-h-[40px] sm:min-h-0 rounded-xl py-2 px-2 font-semibold border border-white/15 bg-white/10">⛺ 텐트 설치</button>
+          <button id="btn-toggle-chair" class="btn-ui min-h-[40px] sm:min-h-0 rounded-xl py-2 px-2 font-semibold border border-sky-400/35 bg-sky-500/15 text-sky-200">🪑 의자 설치</button>
+          <button id="btn-enter-tent" class="btn-ui min-h-[40px] sm:min-h-0 rounded-xl py-2 px-2 font-semibold border border-emerald-400/40 bg-emerald-500/20 text-emerald-200">🏕️ 텐트 들어가기</button>
+          <button id="btn-toggle-door" class="btn-ui min-h-[40px] sm:min-h-0 rounded-xl py-2 px-2 font-semibold border border-amber-400/40 bg-amber-500/15 text-amber-200">🚪 텐트 문 닫기</button>
+          <button id="btn-toggle-lantern" class="btn-ui btn-active min-h-[40px] sm:min-h-0 col-span-2 rounded-xl py-2 px-2 font-semibold border border-amber-300/45 bg-amber-500/20 text-amber-100">🏮 텐트 조명 ON</button>
         </div>
 
-        <div class="text-[10px] text-slate-400 leading-relaxed pt-1 border-t border-white/10">
+        <div id="controls-help" class="text-[10px] text-slate-400 leading-relaxed pt-1 border-t border-white/10">
           이동: WASD / 방향키 / 조이스틱 · 달리기: Shift<br/>
           시점: 화면 드래그 · 줌: 마우스 휠 · 의자 클릭/터치: 앉기
         </div>
@@ -227,6 +227,7 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
   const OCEAN_LEVEL = BEACH_CENTER.y - 1.35;
   // 설악산 대청봉 좌표 및 해발 고도 (38.1194°N, 128.4656°E, 1,708m)
   const DAECHEONGBONG = { lat: 38.1194, lon: 128.4656, elev: 1708 };
+  const IS_MOBILE = /Android|iPhone|iPad|iPod|Mobi/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && window.innerWidth < 1024);
 
   const state = {
     location: 'summit',       // 'summit' | 'seonjaryeong' | 'trail' | 'beach'
@@ -407,7 +408,7 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
 
   // Input & Camera Orbit State
   const keys = {};
-  const joyVec = { x: 0, y: 0 };
+  const joyVec = { x: 0, y: 0, sprint: false };
   const camState = { yaw: 0.12, pitch: 0.16, dist: 6.2, targetDist: 6.2, dragging: false, lastX: 0, lastY: 0 };
 
   // Realtime Multiplayer State (No nickname / no chat / no player teleport)
@@ -419,6 +420,8 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
 
   // Web Audio Engine
   let audioCtx = null, masterGain = null, windGain = null, waveGain = null, rainGain = null, fireGain = null;
+  let waterfallGain = null, audioNoiseBuf = null;
+  let tentRainDropTimer = 0, ambientBirdTimer = 2.5, lastFootstepIdx = 0, playerOnDeck = false;
 
   // Toast helper
   let toastTimer = null;
@@ -1953,8 +1956,8 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
         }
       `
     });
-
-    const oceanGeo = new THREE.PlaneGeometry(68000, 40000, 220, 220);
+    const oceanSegs = IS_MOBILE ? 100 : 220;
+    const oceanGeo = new THREE.PlaneGeometry(68000, 40000, oceanSegs, oceanSegs);
     oceanGeo.rotateX(-Math.PI / 2);
     const oceanMesh = new THREE.Mesh(oceanGeo, oceanMat);
     oceanMesh.position.set(BEACH_CENTER.x, OCEAN_LEVEL, BEACH_CENTER.z + 18800);
@@ -3389,7 +3392,7 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
         `);
     };
 
-    const waveGrassCount = 1100;
+    const waveGrassCount = IS_MOBILE ? 550 : 1100;
     const waveGrassInst = new THREE.InstancedMesh(buildCrossedSilverGrassGeo(), seonWaveGrassMat, waveGrassCount);
     const wgDummy = new THREE.Object3D();
     const wgCol = new THREE.Color();
@@ -7760,7 +7763,7 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
   // 10. WEATHER, PRECIPITATION & DAECHEONGBONG 1,708m LIVE KST SYNC
   // =========================================================================
   function buildPrecipitationAndDust() {
-    const pCount = 3000;
+    const pCount = IS_MOBILE ? 1200 : 3000;
     const pPos = new Float32Array(pCount * 3);
     for (let i = 0; i < pCount; i++) {
       pPos[i * 3] = (Math.random() - 0.5) * 76;
@@ -7959,6 +7962,7 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
       b2 = 0.950 * b2 + w * 0.048;
       out[i] = (b0 + b1 + b2 + w * 0.12) * 0.6;
     }
+    audioNoiseBuf = noiseBuf;
 
     const makeLoop = (filterType, freq, q) => {
       const src = audioCtx.createBufferSource();
@@ -7981,6 +7985,7 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
     waveGain = makeLoop('lowpass', 420, 0.7);
     rainGain = makeLoop('highpass', 1400, 0.6);
     fireGain = makeLoop('bandpass', 920, 1.8);
+    waterfallGain = makeLoop('bandpass', 620, 0.55);
   }
 
   function updateAudioMix() {
@@ -7993,13 +7998,204 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
     const isBeach = state.location === 'beach';
     const windTarget = (0.14 + altRatio * 0.28) * (state.weather === 'snow' || state.weather === 'rain' ? 1.35 : 1.0);
     const waveTarget = isBeach ? 0.38 : Math.max(0, (1 - altRatio) * 0.14);
-    const rainTarget = state.weather === 'rain' ? 0.32 : 0.0;
+    const rainTarget = state.weather === 'rain' ? (state.insideTent ? 0.11 : 0.32) : 0.0;
     const fireTarget = isBeach ? 0.14 : 0.0;
+
+    // 등산로 중턱 출렁다리(z=768) 계곡 폭포 입체 거리 감쇠
+    const wfDist = Math.hypot(playerPos.x - getTrailCenterX(768.0), playerPos.z - 768.0);
+    const wfTarget = wfDist < 58 ? Math.pow(1 - wfDist / 58, 1.7) * 0.42 : 0.0;
 
     if (windGain) windGain.gain.setTargetAtTime(windTarget, now, 0.3);
     if (waveGain) waveGain.gain.setTargetAtTime(waveTarget, now, 0.3);
     if (rainGain) rainGain.gain.setTargetAtTime(rainTarget, now, 0.3);
     if (fireGain) fireGain.gain.setTargetAtTime(fireTarget, now, 0.3);
+    if (waterfallGain) waterfallGain.gain.setTargetAtTime(wfTarget, now, 0.25);
+  }
+
+  // 1) 텐트 방수 천 위로 빗방울이 좌우 스테레오로 타닥타닥 떨어지는 ASMR 효과음
+  function playTentRainDrop() {
+    if (!state.audioOn || !audioCtx || !audioNoiseBuf) return;
+    try {
+      const now = audioCtx.currentTime;
+      const src = audioCtx.createBufferSource();
+      src.buffer = audioNoiseBuf;
+      const offset = Math.random() * 2.4;
+
+      const bp = audioCtx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 520 + Math.random() * 980;
+      bp.Q.value = 3.2 + Math.random() * 2.8;
+
+      const g = audioCtx.createGain();
+      const peak = 0.055 + Math.random() * 0.085;
+      const dur = 0.022 + Math.random() * 0.036;
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.exponentialRampToValueAtTime(peak, now + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+      src.connect(bp);
+      bp.connect(g);
+      if (audioCtx.createStereoPanner) {
+        const pan = audioCtx.createStereoPanner();
+        pan.pan.value = (Math.random() - 0.5) * 1.45;
+        g.connect(pan);
+        pan.connect(audioCtx.destination);
+      } else {
+        g.connect(audioCtx.destination);
+      }
+      src.start(now, offset, dur + 0.02);
+    } catch (e) {}
+  }
+
+  // 2) 지면 재질별 4종 발소리 (나무 데크/출렁다리 · 눈밭 · 모래사장 · 바위/등산로)
+  function playFootstepSound(surfaceType, isSprint) {
+    if (!state.audioOn || !audioCtx || !audioNoiseBuf) return;
+    try {
+      const now = audioCtx.currentTime;
+      const volMult = isSprint ? 1.28 : 0.92;
+
+      if (surfaceType === 'wood') {
+        // 나무 데크·출렁다리: 저역 목재 공명 + 신발 마찰음
+        const osc = audioCtx.createOscillator();
+        const og = audioCtx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(118 + Math.random() * 28, now);
+        osc.frequency.exponentialRampToValueAtTime(52, now + 0.09);
+        og.gain.setValueAtTime(0.14 * volMult, now);
+        og.gain.exponentialRampToValueAtTime(0.0001, now + 0.11);
+        osc.connect(og);
+        og.connect(audioCtx.destination);
+        osc.start(now);
+        osc.stop(now + 0.12);
+      }
+
+      const src = audioCtx.createBufferSource();
+      src.buffer = audioNoiseBuf;
+      const flt = audioCtx.createBiquadFilter();
+      const g = audioCtx.createGain();
+      let dur = 0.11;
+
+      if (surfaceType === 'snow') {
+        // 눈밭: 뽀드득 압착음
+        flt.type = 'bandpass';
+        flt.frequency.value = 1850 + Math.random() * 520;
+        flt.Q.value = 2.4;
+        dur = 0.15;
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.linearRampToValueAtTime(0.13 * volMult, now + 0.032);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      } else if (surfaceType === 'sand') {
+        // 모래사장: 사박사박 부드러운 마찰음
+        flt.type = 'bandpass';
+        flt.frequency.value = 2600 + Math.random() * 750;
+        flt.Q.value = 0.95;
+        dur = 0.14;
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.linearRampToValueAtTime(0.09 * volMult, now + 0.025);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      } else if (surfaceType === 'wood') {
+        flt.type = 'bandpass';
+        flt.frequency.value = 460 + Math.random() * 140;
+        flt.Q.value = 1.6;
+        dur = 0.08;
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.linearRampToValueAtTime(0.08 * volMult, now + 0.01);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      } else {
+        // 화강암 바위·자갈 등산로: 단단하고 짧은 자갈 디딤음
+        flt.type = 'bandpass';
+        flt.frequency.value = 1050 + Math.random() * 480;
+        flt.Q.value = 1.4;
+        dur = 0.095;
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.linearRampToValueAtTime(0.11 * volMult, now + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      }
+
+      src.connect(flt);
+      flt.connect(g);
+      g.connect(audioCtx.destination);
+      src.start(now, Math.random() * 2.2, dur + 0.03);
+    } catch (e) {}
+  }
+
+  // 3) 여명 해변 갈매기 울음소리 (스테레오)
+  function playSeagullCry() {
+    if (!state.audioOn || !audioCtx) return;
+    try {
+      const now = audioCtx.currentTime;
+      const calls = Math.random() > 0.45 ? 2 : 1;
+      const panVal = (Math.random() - 0.5) * 1.5;
+      for (let i = 0; i < calls; i++) {
+        const t0 = now + i * 0.42;
+        const osc = audioCtx.createOscillator();
+        const flt = audioCtx.createBiquadFilter();
+        const g = audioCtx.createGain();
+        osc.type = 'sawtooth';
+        const baseF = 1150 + Math.random() * 280;
+        osc.frequency.setValueAtTime(baseF * 0.92, t0);
+        osc.frequency.linearRampToValueAtTime(baseF * 1.24, t0 + 0.11);
+        osc.frequency.exponentialRampToValueAtTime(baseF * 0.68, t0 + 0.34);
+
+        flt.type = 'bandpass';
+        flt.frequency.value = baseF * 1.1;
+        flt.Q.value = 4.2;
+
+        g.gain.setValueAtTime(0.0001, t0);
+        g.gain.linearRampToValueAtTime(0.034, t0 + 0.05);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.36);
+
+        osc.connect(flt);
+        flt.connect(g);
+        if (audioCtx.createStereoPanner) {
+          const pan = audioCtx.createStereoPanner();
+          pan.pan.value = panVal;
+          g.connect(pan);
+          pan.connect(audioCtx.destination);
+        } else {
+          g.connect(audioCtx.destination);
+        }
+        osc.start(t0);
+        osc.stop(t0 + 0.38);
+      }
+    } catch (e) {}
+  }
+
+  // 4) 고산·등산로·솔바람령 산새 지저귐 (스테레오)
+  function playMountainBirdChirp() {
+    if (!state.audioOn || !audioCtx) return;
+    try {
+      const now = audioCtx.currentTime;
+      const notes = 2 + Math.floor(Math.random() * 3);
+      const panVal = (Math.random() - 0.5) * 1.6;
+      const baseFreq = 2600 + Math.random() * 1100;
+      for (let i = 0; i < notes; i++) {
+        const t0 = now + i * (0.11 + Math.random() * 0.06);
+        const osc = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        osc.type = 'sine';
+        const f1 = baseFreq + (Math.random() - 0.5) * 450;
+        osc.frequency.setValueAtTime(f1, t0);
+        osc.frequency.exponentialRampToValueAtTime(f1 * (1.2 + Math.random() * 0.25), t0 + 0.045);
+        osc.frequency.exponentialRampToValueAtTime(f1 * 0.92, t0 + 0.095);
+
+        g.gain.setValueAtTime(0.0001, t0);
+        g.gain.linearRampToValueAtTime(0.026, t0 + 0.015);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.10);
+
+        osc.connect(g);
+        if (audioCtx.createStereoPanner) {
+          const pan = audioCtx.createStereoPanner();
+          pan.pan.value = panVal;
+          g.connect(pan);
+          pan.connect(audioCtx.destination);
+        } else {
+          g.connect(audioCtx.destination);
+        }
+        osc.start(t0);
+        osc.stop(t0 + 0.11);
+      }
+    } catch (e) {}
   }
 
   function playZipperSound(opening) {
@@ -8142,9 +8338,9 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
         state.tempC = Math.round((data.current.temperature_2m - 4.2) * 10) / 10;
         state.windMs = Math.round((data.current.wind_speed_10m / 3.6) * 10) / 10;
         const code = data.current.weather_code;
-        if (code >= 71 && code <= 86) { state.weather = 'snow'; state.liveWeatherLabel = '설경(눈)'; }
-        else if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82) || code >= 95) { state.weather = 'rain'; state.liveWeatherLabel = '소나기'; }
-        else if (code >= 2 && code <= 48) { state.weather = 'clouds'; state.liveWeatherLabel = '운해/흐림'; }
+        if (code >= 71 && code <= 86) { state.weather = 'snow'; state.liveWeatherLabel = '눈'; }
+        else if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82) || code >= 95) { state.weather = 'rain'; state.liveWeatherLabel = '비'; }
+        else if (code >= 2 && code <= 48) { state.weather = 'clouds'; state.liveWeatherLabel = '구름'; }
         else { state.weather = 'clear'; state.liveWeatherLabel = '맑음'; }
         state.liveApiConnected = true;
       }
@@ -8456,8 +8652,8 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
     const envSub = document.getElementById('env-sub');
     const clockText = document.getElementById('clock-text');
     const altText = document.getElementById('alt-text');
-    const timeLabelMap = { sunrise: '일출', noon: '한낮', sunset: '노을', night: '별밤' };
-    const weatherLabelMap = { clear: '맑음', clouds: '운해', rain: '소나기', snow: '설경' };
+    const timeLabelMap = { sunrise: '일출', noon: '낮', sunset: '일몰', night: '밤' };
+    const weatherLabelMap = { clear: '맑음', clouds: '구름', rain: '비', snow: '눈' };
     const locLabelMap = {
       summit: '청령산 운해봉 1,708m',
       seonjaryeong: '청풍고원 솔바람령 1,157m',
@@ -8488,6 +8684,10 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
   function setupInputs() {
     const panel = document.getElementById('control-panel');
     if (panel) panel.style.display = state.panelOpen ? 'flex' : 'none';
+    const helpEl = document.getElementById('controls-help');
+    if (helpEl && IS_MOBILE) {
+      helpEl.innerHTML = '조이스틱 끝까지 밀기: 자동 달리기 · 두 손가락: 줌<br/>화면 드래그: 시점 · 의자 터치: 앉기';
+    }
     const dom = renderer.domElement;
 
     const setUiHidden = (hidden) => {
@@ -8572,8 +8772,25 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
 
     let touchCamId = null;
     let touchStartX = 0, touchStartY = 0;
+    let pinchStartDist = 0, pinchStartTargetDist = camState.targetDist;
+    const resetTouchCam = () => {
+      camState.dragging = false;
+      touchCamId = null;
+      pinchStartDist = 0;
+    };
     dom.addEventListener('touchstart', (e) => {
-      if (e.changedTouches.length > 0) {
+      if (state.audioOn && audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+      }
+      if (e.touches.length === 2) {
+        camState.dragging = false;
+        touchCamId = null;
+        const tA = e.touches[0], tB = e.touches[1];
+        pinchStartDist = Math.hypot(tA.clientX - tB.clientX, tA.clientY - tB.clientY);
+        pinchStartTargetDist = camState.targetDist;
+        return;
+      }
+      if (e.touches.length === 1 && e.changedTouches.length > 0) {
         const t0 = e.changedTouches[0];
         touchCamId = t0.identifier;
         camState.dragging = true;
@@ -8584,6 +8801,16 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
       }
     }, { passive: true });
     dom.addEventListener('touchmove', (e) => {
+      if (e.touches.length === 2 && pinchStartDist > 0) {
+        if (state.insideTent || state.camMode === 'first') return;
+        const tA = e.touches[0], tB = e.touches[1];
+        const curDist = Math.hypot(tA.clientX - tB.clientX, tA.clientY - tB.clientY);
+        if (curDist > 10) {
+          const scale = pinchStartDist / curDist;
+          camState.targetDist = Math.max(2.4, Math.min(18.0, pinchStartTargetDist * scale));
+        }
+        return;
+      }
       if (!camState.dragging) return;
       for (let i = 0; i < e.changedTouches.length; i++) {
         const t0 = e.changedTouches[i];
@@ -8600,6 +8827,17 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
       }
     }, { passive: true });
     dom.addEventListener('touchend', (e) => {
+      if (pinchStartDist > 0) {
+        if (e.touches.length < 2) pinchStartDist = 0;
+        if (e.touches.length === 1) {
+          const remain = e.touches[0];
+          touchCamId = remain.identifier;
+          camState.dragging = true;
+          camState.lastX = remain.clientX;
+          camState.lastY = remain.clientY;
+        }
+        return;
+      }
       for (let i = 0; i < e.changedTouches.length; i++) {
         const t0 = e.changedTouches[i];
         if (t0.identifier === touchCamId) {
@@ -8612,6 +8850,7 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
         }
       }
     });
+    dom.addEventListener('touchcancel', resetTouchCam);
 
     // Virtual Joystick
     const joyZone = document.getElementById('joystick-zone');
@@ -8628,17 +8867,31 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
       joyKnob.style.transform = `translate(${dx}px, ${dy}px)`;
       joyVec.x = dx / maxR;
       joyVec.y = dy / maxR;
+      // 조이스틱을 85% 이상 끝까지 밀면 자동 달리기(Sprint) 활성화
+      const sprinting = d >= maxR * 0.85;
+      joyVec.sprint = sprinting;
+      joyKnob.style.background = sprinting
+        ? 'radial-gradient(circle at 35% 35%, #6ee7b7, #059669)'
+        : 'radial-gradient(circle at 35% 35%, #e2e8f0, #64748b)';
+      joyKnob.style.boxShadow = sprinting
+        ? '0 0 14px rgba(16, 185, 129, 0.72)'
+        : '0 4px 12px rgba(0,0,0,0.45)';
     };
     const resetJoy = () => {
       joyActive = false; joyId = null;
-      joyVec.x = 0; joyVec.y = 0;
+      joyVec.x = 0; joyVec.y = 0; joyVec.sprint = false;
       joyKnob.style.transform = 'translate(0px, 0px)';
+      joyKnob.style.background = 'radial-gradient(circle at 35% 35%, #e2e8f0, #64748b)';
+      joyKnob.style.boxShadow = '0 4px 12px rgba(0,0,0,0.45)';
     };
     joyZone.addEventListener('mousedown', (e) => { e.stopPropagation(); joyActive = true; updateJoy(e.clientX, e.clientY); });
     window.addEventListener('mousemove', (e) => { if (joyActive) updateJoy(e.clientX, e.clientY); });
     window.addEventListener('mouseup', () => { if (joyActive) resetJoy(); });
     joyZone.addEventListener('touchstart', (e) => {
       e.stopPropagation();
+      if (state.audioOn && audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(() => {});
+      }
       const t0 = e.changedTouches[0];
       joyActive = true; joyId = t0.identifier;
       updateJoy(t0.clientX, t0.clientY);
@@ -8654,6 +8907,7 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
         if (e.changedTouches[i].identifier === joyId) resetJoy();
       }
     });
+    joyZone.addEventListener('touchcancel', resetJoy);
 
     // Audio toggle
     document.getElementById('btn-audio').addEventListener('click', () => {
@@ -8831,7 +9085,7 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
 
     updateCampActionButtons();
 
-    window.addEventListener('resize', () => {
+    const handleResize = () => {
       camera.aspect = window.innerWidth / window.innerHeight;
       camera.updateProjectionMatrix();
       renderer.setSize(window.innerWidth, window.innerHeight);
@@ -8839,7 +9093,9 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
         lensRainCanvas.width = window.innerWidth;
         lensRainCanvas.height = window.innerHeight;
       }
-    });
+    };
+    window.addEventListener('resize', handleResize);
+    window.addEventListener('orientationchange', () => setTimeout(handleResize, 120));
   }
 
   // =========================================================================
@@ -8872,7 +9128,7 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
     if (isMoving) {
       const len = Math.hypot(moveX, moveZ);
       moveX /= len; moveZ /= len;
-      const isSprint = keys['ShiftLeft'] || keys['ShiftRight'];
+      const isSprint = keys['ShiftLeft'] || keys['ShiftRight'] || joyVec.sprint;
       const speed = (isSprint ? 22.0 : 6.4) * dt;
       const moveDir = new THREE.Vector3(
         Math.sin(camState.yaw) * moveZ + Math.cos(camState.yaw) * moveX,
@@ -8900,20 +9156,20 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
         const surf = evaluateWalkableSurface(pushed.x, pushed.z, playerPos.y);
         if (!surf.walkable) return null;
         if (checkRegionAllowed(pushed.x, pushed.z, surf.onDeck)) {
-          return { x: pushed.x, z: pushed.z, y: surf.y };
+          return { x: pushed.x, z: pushed.z, y: surf.y, onDeck: surf.onDeck };
         }
         // 갈림길 연결 능선 가장자리 부드러운 유도
         if (pushed.x < bx0 - 2.5 && pushed.x > bx1 - 6.0 && Math.abs(pushed.z - getBranchCenterZ(pushed.x)) < 18.0) {
           const bcz = getBranchCenterZ(pushed.x);
           const clampedZ = bcz + Math.sign(pushed.z - bcz) * 3.6;
           const bSurf = evaluateWalkableSurface(pushed.x, clampedZ, playerPos.y);
-          if (bSurf.walkable) return { x: pushed.x, z: clampedZ, y: bSurf.y };
+          if (bSurf.walkable) return { x: pushed.x, z: clampedZ, y: bSurf.y, onDeck: bSurf.onDeck };
         }
         if (pushed.z >= TRAIL_Z_START && pushed.z <= TRAIL_Z_END) {
           const tcx = getTrailCenterX(pushed.z);
           const clampedX = tcx + Math.sign(pushed.x - tcx) * 3.4;
           const cSurf = evaluateWalkableSurface(clampedX, pushed.z, playerPos.y);
-          if (cSurf.walkable) return { x: clampedX, z: pushed.z, y: cSurf.y };
+          if (cSurf.walkable) return { x: clampedX, z: pushed.z, y: cSurf.y, onDeck: cSurf.onDeck };
         }
         return null;
       };
@@ -8924,10 +9180,21 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
         playerPos.x = res.x;
         playerPos.z = res.z;
         targetPlayerY = res.y;
+        playerOnDeck = !!res.onDeck;
       }
 
       playerYaw = Math.atan2(moveDir.x, moveDir.z);
       walkCycle += dt * (isSprint ? 15.5 : 9.5);
+
+      // 걸음 주기에 맞춰 지면별 4종 발소리 재생
+      const stepIdx = Math.floor(walkCycle / Math.PI);
+      if (stepIdx !== lastFootstepIdx) {
+        lastFootstepIdx = stepIdx;
+        const surfType = playerOnDeck
+          ? 'wood'
+          : (state.weather === 'snow' ? 'snow' : (state.location === 'beach' ? 'sand' : 'rock'));
+        playFootstepSound(surfType, isSprint);
+      }
 
       // 이동에 따른 실시간 고도 · 위치 구역 · 태양 그림자 영역 갱신
       const inSeon = Math.hypot(playerPos.x - SEONJARYEONG_CENTER.x, playerPos.z - SEONJARYEONG_CENTER.z) <= 136.0;
@@ -8956,6 +9223,8 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
         sunLight.target.position.copy(playerPos);
         sunLight.target.updateMatrixWorld();
       }
+    } else {
+      lastFootstepIdx = Math.floor(walkCycle / Math.PI);
     }
 
     // 2) Player Avatar Transform, Walk/Sit Animation, Pack Toggle & Multiplayer Sync
@@ -9648,6 +9917,34 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
       );
     }
 
+    // ⑨ 1번 사운드 디테일 업그레이드 (계곡 폭포 입체음 · 텐트 안 빗소리 ASMR · 구역별 갈매기/산새)
+    if (state.audioOn && audioCtx && audioCtx.state === 'running') {
+      if (waterfallGain) {
+        const wfDist = Math.hypot(playerPos.x - getTrailCenterX(768.0), playerPos.z - 768.0);
+        const wfTarget = wfDist < 58 ? Math.pow(1 - wfDist / 58, 1.7) * 0.42 : 0.0;
+        waterfallGain.gain.setTargetAtTime(wfTarget, audioCtx.currentTime, 0.2);
+      }
+      if (state.weather === 'rain' && state.insideTent) {
+        tentRainDropTimer -= dt;
+        if (tentRainDropTimer <= 0) {
+          playTentRainDrop();
+          tentRainDropTimer = 0.04 + Math.random() * 0.095;
+        }
+      }
+      if (!isNightSky && (state.weather === 'clear' || state.weather === 'clouds') && !state.insideTent) {
+        ambientBirdTimer -= dt;
+        if (ambientBirdTimer <= 0) {
+          if (state.location === 'beach') {
+            playSeagullCry();
+            ambientBirdTimer = 4.2 + Math.random() * 5.8;
+          } else {
+            playMountainBirdChirp();
+            ambientBirdTimer = 3.5 + Math.random() * 5.2;
+          }
+        }
+      }
+    }
+
     renderer.render(scene, camera);
   }
 
@@ -9663,7 +9960,7 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
       camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.1, 45000);
       renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
       renderer.setSize(window.innerWidth, window.innerHeight);
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio, IS_MOBILE ? 1.5 : 2));
       renderer.outputEncoding = THREE.sRGBEncoding;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 0.96;
@@ -9677,7 +9974,8 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
       // Balanced 3-point + hemisphere + ambient lighting
       sunLight = new THREE.DirectionalLight(0xffbe85, 1.5);
       sunLight.castShadow = true;
-      sunLight.shadow.mapSize.set(2048, 2048);
+      const shadowRes = IS_MOBILE ? 1024 : 2048;
+      sunLight.shadow.mapSize.set(shadowRes, shadowRes);
       sunLight.shadow.camera.near = 10;
       sunLight.shadow.camera.far = 360;
       const d = 58;
@@ -9699,7 +9997,7 @@ import { getFirestore, doc, setDoc, deleteDoc, onSnapshot, collection } from "ht
       scene.add(ambientLight);
 
       // Generate procedural PBR textures + Anisotropic Filtering for crisp oblique ground/wood detail
-      const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+      const maxAniso = Math.min(IS_MOBILE ? 4 : 8, renderer.capabilities.getMaxAnisotropy());
       const gran = createGraniteTextures();
       texGraniteAlbedo = gran.albedo;
       texGraniteNormal = gran.normal;
