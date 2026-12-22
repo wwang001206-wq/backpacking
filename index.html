@@ -8,15 +8,15 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap');
-    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
     html, body {
       margin: 0; padding: 0; width: 100%; height: 100%; height: 100dvh;
-      overflow: hidden; background: #090e1a;
+      overflow: hidden; overscroll-behavior: none; background: #090e1a;
       font-family: 'Noto Sans KR', -apple-system, BlinkMacSystemFont, sans-serif;
       color: #f8fafc; touch-action: none;
     }
-    #canvas-container { position: fixed; inset: 0; width: 100%; height: 100%; }
-    canvas { display: block; width: 100%; height: 100%; }
+    #canvas-container { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; }
+    canvas { display: block; width: 100%; height: 100%; touch-action: none; }
     /* 모바일 노치/다이내믹 아일랜드 & 하단 홈 바 안전 영역 대응 */
     #hud-top-bar {
       padding-top: max(10px, env(safe-area-inset-top));
@@ -188,7 +188,7 @@
 
         <div id="controls-help" class="text-[10px] text-slate-400 leading-relaxed pt-1 border-t border-white/10">
           이동: WASD / 방향키 / 조이스틱 · 달리기: Shift<br/>
-          시점: 화면 드래그 · 줌: 마우스 휠 · 의자 클릭/터치: 앉기
+          시점: 화면 드래그 · 줌: 마우스 휠 / 두 손가락 핀치 · 의자 터치: 앉기
         </div>
       </div>
     </div>
@@ -523,7 +523,7 @@
   // Input & Camera Orbit State
   const keys = {};
   const joyVec = { x: 0, y: 0, sprint: false };
-  const camState = { yaw: 0.12, pitch: 0.16, dist: 6.2, targetDist: 6.2, dragging: false, lastX: 0, lastY: 0 };
+  const camState = { yaw: 0.12, pitch: 0.16, dist: 6.2, targetDist: 6.2, dragging: false, dragPointerId: null, lastX: 0, lastY: 0 };
 
   // Realtime Multiplayer State (No nickname / no chat / no player teleport)
   let mpDb = null, mpAuth = null, mpUser = null, mpUnsub = null;
@@ -2029,7 +2029,7 @@
     scene.add(shootingStar);
 
     // Stars with natural color temperature & horizon atmospheric twinkle shader
-    const starCount = 2400;
+    const starCount = IS_MOBILE ? 1400 : 2400;
     const starPos = new Float32Array(starCount * 3);
     const starCol = new Float32Array(starCount * 3);
     const starSize = new Float32Array(starCount);
@@ -2102,7 +2102,7 @@
     scene.add(starsPoints);
 
     // Milky Way multi-color nebula band (중심부 황금·로즈 먼지 띠 + 외곽 청보라·연남색 성운)
-    const mwCount = 1200;
+    const mwCount = IS_MOBILE ? 650 : 1200;
     const mwPos = new Float32Array(mwCount * 3);
     const mwCol = new Float32Array(mwCount * 3);
     const cMw = new THREE.Color();
@@ -2487,7 +2487,8 @@
     summitGrassTufts = [];
 
     // 1) High-Resolution Summit Granite & Alpine Tundra Terrain (520m x 520m)
-    const sGeo = new THREE.PlaneGeometry(520, 520, 160, 160);
+    const summitSegs = IS_MOBILE ? 104 : 160;
+    const sGeo = new THREE.PlaneGeometry(520, 520, summitSegs, summitSegs);
     sGeo.rotateX(-Math.PI / 2);
     const pos = sGeo.attributes.position;
     const colors = new Float32Array(pos.count * 3);
@@ -2579,11 +2580,11 @@
     // 실제 렌더링된 정상 지형(summitMesh) 및 등산로 접속부(trailMesh)의 정확한 표면 높이를 보간 조회
     const getSummitMeshY = (wx, wz) => {
       if (wz > TRAIL_Z_START) return getGroundHeight(wx, wz);
-      const u = Math.max(0, Math.min(0.9999, (wx + 260) / 520)) * 160;
-      const v = Math.max(0, Math.min(0.9999, (wz + 260) / 520)) * 160;
+      const u = Math.max(0, Math.min(0.9999, (wx + 260) / 520)) * summitSegs;
+      const v = Math.max(0, Math.min(0.9999, (wz + 260) / 520)) * summitSegs;
       const ix = Math.floor(u), iz = Math.floor(v);
       const fx = u - ix, fz = v - iz;
-      const stride = 161;
+      const stride = summitSegs + 1;
       const y00 = pos.getY(iz * stride + ix);
       const y10 = pos.getY(iz * stride + ix + 1);
       const y01 = pos.getY((iz + 1) * stride + ix);
@@ -3479,7 +3480,8 @@
       map: texGrassCard, alphaTest: 0.35, side: THREE.DoubleSide, roughness: 0.9
     });
     summitGrassMat = grassMat;
-    for (let i = 0; i < 120; i++) {
+    const summitGrassCount = IS_MOBILE ? 60 : 120;
+    for (let i = 0; i < summitGrassCount; i++) {
       const a = Math.random() * Math.PI * 2;
       const dist = 5.0 + Math.random() * 21;
       const gx = Math.cos(a) * dist, gz = Math.sin(a) * dist;
@@ -3525,19 +3527,23 @@
     scene.add(flowerInst);
 
     // 11) Multi-Tier Sea of Clouds & Valley Mist (정상 아래 + 등산로 계곡 + 선자령 사방 운해)
-    for (let i = 0; i < 126; i++) {
+    const totalClouds = IS_MOBILE ? 72 : 126;
+    const cSplit1 = Math.round(totalClouds * 0.52);
+    const cSplit2 = Math.round(totalClouds * 0.76);
+    const cUpperSplit = Math.round(cSplit1 * 0.52);
+    for (let i = 0; i < totalClouds; i++) {
       const mat = new THREE.SpriteMaterial({
         map: texCloudPuff, color: 0xf8fafc, transparent: true, opacity: 0.42, depthWrite: false
       });
       const sp = new THREE.Sprite(mat);
-      if (i < 66) {
+      if (i < cSplit1) {
         const ang = Math.random() * Math.PI * 2;
         const dist = 175 + Math.random() * 880;
-        const y = i < 34 ? (-105 - Math.random() * 65) : (-220 - Math.random() * 125);
+        const y = i < cUpperSplit ? (-105 - Math.random() * 65) : (-220 - Math.random() * 125);
         sp.position.set(Math.cos(ang) * dist, y, Math.sin(ang) * dist);
         const sc = 165 + Math.random() * 240;
         sp.scale.set(sc * 1.85, sc * 0.58, 1);
-      } else if (i < 96) {
+      } else if (i < cSplit2) {
         // 등산로 양옆 깊은 계곡(해발 400m~1,200m 구간)을 채우는 협곡 운해
         const uz = 0.12 + Math.random() * 0.68;
         const cz = TRAIL_Z_START + uz * TRAIL_LEN_Z;
@@ -3607,7 +3613,8 @@
     turbineBeacons = [];
 
     // 1) Wide-Open 360-Degree Highland Plateau (860m x 860m)
-    const geo = new THREE.PlaneGeometry(860, 860, 128, 128);
+    const seonSegs = IS_MOBILE ? 88 : 128;
+    const geo = new THREE.PlaneGeometry(860, 860, seonSegs, seonSegs);
     geo.rotateX(-Math.PI / 2);
     const pos = geo.attributes.position;
     const origColors = new Float32Array(pos.count * 3);
@@ -3947,7 +3954,8 @@
     seonSilverGrassMat = new THREE.MeshStandardMaterial({
       color: 0xe6d69c, map: texGrassCard, alphaTest: 0.32, side: THREE.DoubleSide, roughness: 0.88
     });
-    for (let i = 0; i < 240; i++) {
+    const seonGrassCount = IS_MOBILE ? 90 : 240;
+    for (let i = 0; i < seonGrassCount; i++) {
       const a = hash2D(i * 3.1, 1.7) * Math.PI * 2;
       const dist = 7.5 + Math.sqrt(hash2D(i * 5.3, 2.9)) * 118;
       const gx = SEONJARYEONG_CENTER.x + Math.cos(a) * dist;
@@ -4265,7 +4273,7 @@
 
   function buildBeachWorld() {
     // 1) Sandy Beach Terrain (280m x 140m)
-    const bGeo = new THREE.PlaneGeometry(280, 140, 110, 64);
+    const bGeo = new THREE.PlaneGeometry(280, 140, IS_MOBILE ? 76 : 110, IS_MOBILE ? 44 : 64);
     bGeo.rotateX(-Math.PI / 2);
     const bPos = bGeo.attributes.position;
     const origColors = new Float32Array(bPos.count * 3);
@@ -5060,13 +5068,13 @@
     );
     pokerRod.position.set(0.28, 0.12, 0.18);
     pokerRod.rotation.set(1.28, 0.3, -0.25);
-    spareStack.add(pokerRod);
-    cfGroup.add(spareStack);
-
-    // 5) 360° 이음새 없는 54겹 볼류메트릭 유체 화염 플룸 (백열 코어 16겹 + 상승 불꽃 혀 38겹)
+    // 5) 360° 이음새 없는 볼류메트릭 유체 화염 플룸 (백열 코어 + 상승 불꽃 혀)
     campfireFlameUniforms = null;
-    for (let i = 0; i < 54; i++) {
-      const isCore = i < 16;
+    const flameCount = IS_MOBILE ? 34 : 54;
+    const coreFlameCount = IS_MOBILE ? 10 : 16;
+    const outerFlameCount = flameCount - coreFlameCount;
+    for (let i = 0; i < flameCount; i++) {
+      const isCore = i < coreFlameCount;
       const mat = new THREE.SpriteMaterial({
         map: texFlamePlume,
         color: isCore ? 0xfff6d6 : 0xff8c24,
@@ -5080,7 +5088,7 @@
       const rDist = isCore ? (hash2D(i * 2.1, 6.7) * 0.14) : (0.06 + hash2D(i * 3.9, 5.1) * 0.24);
       fl.userData = {
         isCore,
-        phase: i / (isCore ? 16 : 38) + hash2D(i, 9.1) * 0.15,
+        phase: i / (isCore ? coreFlameCount : outerFlameCount) + hash2D(i, 9.1) * 0.15,
         speed: isCore ? (1.25 + hash2D(i, 1.7) * 0.55) : (0.95 + hash2D(i, 3.3) * 0.65),
         baseX: Math.cos(ang) * rDist,
         baseY: isCore ? 0.16 : 0.18,
@@ -5118,9 +5126,9 @@
     campfireBloomHalo.position.set(cfX, cfY + 0.74, cfZ);
     campfireBloomHalo.scale.set(7.2, 5.6, 1);
     scene.add(campfireBloomCore, campfireBloomHalo);
-
-    // 7) 나선형 선회 불티(Sparks 48개) & 하부 불빛을 머금은 바람결 연기(14겹)
-    for (let i = 0; i < 48; i++) {
+    // 7) 나선형 선회 불티(Sparks) & 하부 불빛을 머금은 바람결 연기(14겹)
+    const sparkCount = IS_MOBILE ? 28 : 48;
+    for (let i = 0; i < sparkCount; i++) {
       const sp = new THREE.Sprite(new THREE.SpriteMaterial({
         map: texSoftGlow, color: 0xffe484, transparent: true, opacity: 0.9,
         blending: THREE.AdditiveBlending, depthWrite: false
@@ -6313,7 +6321,7 @@
 
   function buildMacroSeoraksanWorld() {
     // Seamless 24km x 20km Macro Coastal Mountain Range bridging Summit, Trail, Seonjaryeong & Beach without cutoff edges
-    const geo = new THREE.PlaneGeometry(24000, 20000, 144, 120);
+    const geo = new THREE.PlaneGeometry(24000, 20000, IS_MOBILE ? 96 : 144, IS_MOBILE ? 80 : 120);
     geo.rotateX(-Math.PI / 2);
     const pos = geo.attributes.position;
     const cols = new Float32Array(pos.count * 3);
@@ -9265,7 +9273,7 @@
     scene.add(dustPoints);
 
     // ⑤ 설경 바닥 눈보라(Spindrift): 능선·고원 지면을 낮게 스치며 흩날리는 설원 눈보라 입자 & 얇은 눈안개
-    const sdCount = 420;
+    const sdCount = IS_MOBILE ? 220 : 420;
     const sdPos = new Float32Array(sdCount * 3);
     for (let i = 0; i < sdCount; i++) {
       sdPos[i * 3] = (Math.random() - 0.5) * 44;
@@ -9347,7 +9355,8 @@
       lensRainCanvas.height = window.innerHeight;
       lensRainCtx = lensRainCanvas.getContext('2d');
       lensDrops = [];
-      for (let i = 0; i < 26; i++) {
+      const dropCount = IS_MOBILE ? 14 : 26;
+      for (let i = 0; i < dropCount; i++) {
         lensDrops.push({
           x: Math.random(),
           y: Math.random(),
@@ -10505,6 +10514,10 @@
     // Panel visibility initial sync
     const panel = document.getElementById('control-panel');
     if (panel) panel.classList.toggle('hidden', !state.panelOpen);
+    const helpEl = document.getElementById('controls-help');
+    if (helpEl && IS_MOBILE) {
+      helpEl.innerHTML = '이동: 좌측 조이스틱 (끝까지 밀면 달리기)<br/>시점: 화면 드래그 · 줌: 두 손가락 핀치 · 의자 터치: 앉기';
+    }
 
     // Quick Navigation & Camera
     const bindClick = (id, fn) => {
@@ -10580,28 +10593,29 @@
         if (state.tentPitched) {
           pitchTentAtPlayer(state.tentStyle, tentOrigin.clone(), tentYaw);
           pushMyMultiplayerState(true);
-          showToast('⛺ 텐트 모델을 교체했습니다.');
         }
         updateHUD();
+        const labelMap = { tunnel_green: '🌲 터널 텐트', dome_amber: '🟠 알파인 돔 텐트', ul_sand: '⛺ UL 쉘터' };
+        showToast(`${labelMap[state.tentStyle] || '텐트'}로 선택했습니다.`);
       });
     });
 
-    // Camp Actions
     bindClick('btn-toggle-tent', () => {
-      if (state.tentPitched) packUpTent();
-      else {
+      if (state.tentPitched) {
+        packUpTent();
+      } else {
         pitchTentAtPlayer(state.tentStyle);
         pushMyMultiplayerState(true);
-        showToast('⛺ 텐트를 설치했습니다.');
+        showToast('⛺ 현재 위치에 백패킹 텐트를 설치했습니다.');
       }
     });
 
     bindClick('btn-toggle-chair', () => {
-      if (state.chairPitched) packUpChair();
-      else {
+      if (state.chairPitched) {
+        packUpChair();
+      } else {
         pitchChairAtPlayer();
-        pushMyMultiplayerState(true);
-        showToast('🪑 캠핑 의자를 설치했습니다. 클릭하거나 가까이 가서 앉을 수 있습니다.');
+        showToast('🪑 캠핑 의자를 설치했습니다. 의자를 터치하면 앉을 수 있습니다.');
       }
     });
 
@@ -10617,6 +10631,7 @@
         btn.classList.toggle('btn-active', state.tentLanternOn);
       }
       updateTentLanternVisuals();
+      showToast(state.tentLanternOn ? '🏮 텐트 내부 랜턴을 켰습니다.' : '🏮 텐트 내부 랜턴을 껐습니다.');
     });
 
     bindClick('btn-toggle-radio', () => {
@@ -10626,48 +10641,87 @@
         btn.textContent = state.radioOn ? '📻 캠핑 라디오 ON' : '📻 캠핑 라디오 OFF';
         btn.classList.toggle('btn-active', state.radioOn);
       }
-      if (tentRadioDialMat) tentRadioDialMat.emissiveIntensity = state.radioOn ? 1.85 : 0.05;
-      if (state.radioOn) {
-        radioStepTimer = 0.05;
-        if (audioCtx && audioCtx.state === 'suspended') {
-          audioCtx.resume().then(() => { playRadioTuningSfx(); updateAudioMix(); }).catch(() => {});
-        } else {
-          playRadioTuningSfx();
-          updateAudioMix();
-        }
-        showToast('📻 따뜻한 심야 캠핑 라디오를 켰습니다.');
-      } else {
-        updateAudioMix();
-        showToast('📻 캠핑 라디오를 껐습니다.');
+      if (tentRadioDialMat) {
+        tentRadioDialMat.emissiveIntensity = state.radioOn ? 1.85 : 0.05;
       }
+      if (state.radioOn) {
+        radioStepTimer = 0;
+        playRadioTuningSfx();
+      }
+      updateAudioMix();
+      showToast(state.radioOn ? '📻 심야 캠핑 라디오를 켰습니다.' : '📻 캠핑 라디오를 껐습니다.');
     });
 
-    // Keyboard Controls
+    // Keyboard Controls (WASD / Arrow Keys / Shift / H)
     window.addEventListener('keydown', (e) => {
       const k = e.key.toLowerCase();
       keys[k] = true;
-      if (k === 'h') setUiHidden(!state.uiHidden);
+      if (k === 'h') {
+        setUiHidden(!state.uiHidden);
+      }
     });
     window.addEventListener('keyup', (e) => {
       keys[e.key.toLowerCase()] = false;
     });
 
-    // Pointer Drag Orbit & Click-to-Sit on Chair
+    // Multi-Touch Pointer Orbit, Two-Finger Pinch Zoom & Tap-to-Sit on Chair
     const dom = renderer.domElement;
+    dom.addEventListener('contextmenu', (e) => e.preventDefault());
+    const activeCanvasPointers = new Map();
     let downX = 0, downY = 0;
+    let pinchStartDist = 0;
+    let pinchStartTargetDist = camState.targetDist;
+    let wasPinching = false;
+
+    const getPinchDist = () => {
+      const pts = Array.from(activeCanvasPointers.values());
+      if (pts.length < 2) return 0;
+      return Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    };
+
     dom.addEventListener('pointerdown', (e) => {
-      camState.dragging = true;
-      camState.lastX = downX = e.clientX;
-      camState.lastY = downY = e.clientY;
+      ensureAudioAlwaysOn();
+      activeCanvasPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (activeCanvasPointers.size === 1) {
+        camState.dragging = true;
+        camState.dragPointerId = e.pointerId;
+        camState.lastX = downX = e.clientX;
+        camState.lastY = downY = e.clientY;
+        pinchStartDist = 0;
+        wasPinching = false;
+      } else if (activeCanvasPointers.size === 2) {
+        camState.dragging = false;
+        camState.dragPointerId = null;
+        wasPinching = true;
+        pinchStartDist = getPinchDist();
+        pinchStartTargetDist = camState.targetDist;
+      }
     });
+
     window.addEventListener('pointermove', (e) => {
-      if (!camState.dragging) return;
+      if (!activeCanvasPointers.has(e.pointerId)) return;
+      activeCanvasPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      // 두 손가락 핀치 줌 (3인칭 모드)
+      if (activeCanvasPointers.size >= 2) {
+        if (!state.insideTent && state.camMode !== 'first' && pinchStartDist > 10) {
+          const curDist = getPinchDist();
+          if (curDist > 10) {
+            const scale = pinchStartDist / curDist;
+            camState.targetDist = Math.max(2.6, Math.min(16.0, pinchStartTargetDist * scale));
+          }
+        }
+        return;
+      }
+
+      if (!camState.dragging || e.pointerId !== camState.dragPointerId) return;
       const dx = e.clientX - camState.lastX;
       const dy = e.clientY - camState.lastY;
       camState.lastX = e.clientX;
       camState.lastY = e.clientY;
 
-      const sens = state.insideTent ? 0.0042 : 0.0052;
+      const sens = state.insideTent ? 0.0044 : (IS_MOBILE ? 0.0058 : 0.0052);
       camState.yaw -= dx * sens;
       camState.pitch += dy * sens;
       if (state.insideTent) {
@@ -10678,19 +10732,59 @@
         camState.pitch = Math.max(-0.35, Math.min(1.12, camState.pitch));
       }
     });
-    window.addEventListener('pointerup', (e) => {
-      if (!camState.dragging) return;
-      camState.dragging = false;
-      if (Math.hypot(e.clientX - downX, e.clientY - downY) < 7 && state.chairPitched && chairGroup) {
-        const ndc = new THREE.Vector2(
-          (e.clientX / window.innerWidth) * 2 - 1,
-          -(e.clientY / window.innerHeight) * 2 + 1
-        );
-        const rc = new THREE.Raycaster();
-        rc.setFromCamera(ndc, camera);
-        if (rc.intersectObject(chairGroup, true).length > 0) {
-          toggleSitOnChair();
+
+    const handleCanvasPointerEnd = (e) => {
+      if (!activeCanvasPointers.has(e.pointerId)) return;
+      const endedDragId = camState.dragPointerId;
+      activeCanvasPointers.delete(e.pointerId);
+
+      if (activeCanvasPointers.size === 0) {
+        if (
+          e.type === 'pointerup' &&
+          !wasPinching &&
+          endedDragId === e.pointerId &&
+          Math.hypot(e.clientX - downX, e.clientY - downY) < 9 &&
+          state.chairPitched &&
+          chairGroup
+        ) {
+          const ndc = new THREE.Vector2(
+            (e.clientX / window.innerWidth) * 2 - 1,
+            -(e.clientY / window.innerHeight) * 2 + 1
+          );
+          const rc = new THREE.Raycaster();
+          rc.setFromCamera(ndc, camera);
+          if (rc.intersectObject(chairGroup, true).length > 0) {
+            toggleSitOnChair();
+          }
         }
+        camState.dragging = false;
+        camState.dragPointerId = null;
+        pinchStartDist = 0;
+        wasPinching = false;
+      } else if (activeCanvasPointers.size === 1) {
+        // 두 손가락 줌 중 한 손가락을 떼면 남은 손가락으로 끊김 없이 시점 회전 이어가기
+        const [remId, remPt] = activeCanvasPointers.entries().next().value;
+        camState.dragging = true;
+        camState.dragPointerId = remId;
+        camState.lastX = remPt.x;
+        camState.lastY = remPt.y;
+        pinchStartDist = 0;
+      }
+    };
+    window.addEventListener('pointerup', handleCanvasPointerEnd);
+    window.addEventListener('pointercancel', handleCanvasPointerEnd);
+
+    // 모바일 앱 전환/화면 꺼짐 시 오디오 절전 및 복귀 시 프레임 튐 방지
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        activeCanvasPointers.clear();
+        camState.dragging = false;
+        camState.dragPointerId = null;
+        joyVec.x = 0; joyVec.y = 0; joyVec.sprint = false;
+        if (audioCtx && audioCtx.state === 'running') audioCtx.suspend().catch(() => {});
+      } else {
+        if (clock) clock.getDelta();
+        if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
       }
     });
 
@@ -11792,13 +11886,13 @@
 
       camera = new THREE.PerspectiveCamera(56, window.innerWidth / window.innerHeight, 0.08, 36000);
       renderer = new THREE.WebGLRenderer({ antialias: !IS_MOBILE, powerPreference: 'high-performance' });
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, IS_MOBILE ? 1.5 : 2));
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, IS_MOBILE ? 1.35 : 2));
       renderer.setSize(window.innerWidth, window.innerHeight);
       renderer.outputEncoding = THREE.sRGBEncoding;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 1.05;
       renderer.shadowMap.enabled = true;
-      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.shadowMap.type = IS_MOBILE ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
       document.getElementById('canvas-container').appendChild(renderer.domElement);
 
       pmremGenerator = new THREE.PMREMGenerator(renderer);
@@ -11808,7 +11902,7 @@
       // Lighting Rig
       sunLight = new THREE.DirectionalLight(0xffba7a, 1.95);
       sunLight.castShadow = true;
-      const shRes = IS_MOBILE ? 1024 : 2048;
+      const shRes = IS_MOBILE ? 768 : 2048;
       sunLight.shadow.mapSize.set(shRes, shRes);
       sunLight.shadow.camera.near = 10;
       sunLight.shadow.camera.far = 340;
