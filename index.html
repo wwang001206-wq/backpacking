@@ -212,14 +212,17 @@
     <div id="joystick-knob"></div>
   </div>
 
-const firebaseConfig = {
-  apiKey: "AIzaSyDGAEBwWO0oryEtjPFm7YwgXzMCzrWm-kI",
-  authDomain: "backpacking-1cdcf.firebaseapp.com",
-  projectId: "backpacking-1cdcf",
-  storageBucket: "backpacking-1cdcf.firebasestorage.app",
-  messagingSenderId: "990266240664",
-  appId: "1:990266240664:web:4b560c0069cceb06c7eaed"
-};
+<script>
+  window.__app_id = 'seoraksan-camping';
+  window.__firebase_config = {
+    apiKey: "AIzaSyDGAEBwWO0oryEtjPFm7YwgXzMCzrWm-kI",
+    authDomain: "backpacking-1cdcf.firebaseapp.com",
+    projectId: "backpacking-1cdcf",
+    storageBucket: "backpacking-1cdcf.firebasestorage.app",
+    messagingSenderId: "990266240664",
+    appId: "1:990266240664:web:4b560c0069cceb06c7eaed"
+  };
+</script>
 
 <script type="module">
 (() => {
@@ -7435,7 +7438,7 @@ const firebaseConfig = {
       }
     };
   }
- 
+
   function buildRemoteTent(style, doorOpen) {
     const tg = new THREE.Group();
     const palette = {
