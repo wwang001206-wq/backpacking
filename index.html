@@ -7788,74 +7788,449 @@
   function buildRemoteTent(style, doorOpen) {
     const tg = new THREE.Group();
     const palette = {
-      tunnel_green: { fly: 0x264d38, trim: 0xd97706, floor: 0x1b2432 },
-      dome_amber:   { fly: 0xd97706, trim: 0x1e293b, floor: 0x1c2533 },
-      ul_sand:      { fly: 0xc2b28f, trim: 0x334155, floor: 0x23262d }
-    }[style] || { fly: 0x264d38, trim: 0xd97706, floor: 0x1b2432 };
+      tunnel_green: { fly: 0x264d38, inner: 0xd6d3c4, trim: 0xd97706, sleeve: 0x1a2e23, pole: 0xd4d4d8, floor: 0x1b2432 },
+      dome_amber:   { fly: 0xd97706, inner: 0xe5e0d0, trim: 0x1e293b, sleeve: 0x273244, pole: 0xe2e8f0, floor: 0x1c2533 },
+      ul_sand:      { fly: 0xc2b28f, inner: 0xd9d4c5, trim: 0x334155, sleeve: 0x4b4639, pole: 0xa1a1aa, floor: 0x23262d }
+    }[style] || { fly: 0x264d38, inner: 0xd6d3c4, trim: 0xd97706, sleeve: 0x1a2e23, pole: 0xd4d4d8, floor: 0x1b2432 };
 
+    const isNightOrDusk = skyUniforms ? skyUniforms.uNightFactor.value > 0.12 : (state.timePreset === 'night' || state.timePreset === 'sunset');
     const flyMat = new THREE.MeshStandardMaterial({
       color: palette.fly, map: texRipstop, normalMap: texRipstopNormal,
-      roughness: 0.52, side: THREE.DoubleSide
+      normalScale: new THREE.Vector2(1.0, 1.0),
+      roughness: state.weather === 'rain' ? 0.22 : (state.weather === 'snow' ? 0.58 : 0.48),
+      metalness: state.weather === 'rain' ? 0.14 : 0.06,
+      emissive: isNightOrDusk ? 0xff8c32 : 0x000000,
+      emissiveIntensity: isNightOrDusk ? 0.22 : 0.0,
+      side: THREE.DoubleSide
     });
-    const floorMat = new THREE.MeshStandardMaterial({ color: palette.floor, roughness: 0.8 });
-    const poleMat = new THREE.MeshStandardMaterial({ color: 0xd4d4d8, metalness: 0.8, roughness: 0.3 });
+    const innerWallMat = new THREE.MeshStandardMaterial({
+      color: palette.inner, map: texRipstop, roughness: 0.78,
+      emissive: isNightOrDusk ? 0xffa94d : 0x000000,
+      emissiveIntensity: isNightOrDusk ? 0.30 : 0.0,
+      side: THREE.DoubleSide
+    });
+    const sleeveMat = new THREE.MeshStandardMaterial({ color: palette.sleeve, map: texRipstop, roughness: 0.65, side: THREE.DoubleSide });
+    const trimMat = new THREE.MeshStandardMaterial({ color: palette.trim, roughness: 0.58, side: THREE.DoubleSide });
+    const floorMat = new THREE.MeshStandardMaterial({ color: palette.floor, map: texRipstop, roughness: 0.76 });
+    const groundsheetMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.88 });
+    const poleMat = new THREE.MeshStandardMaterial({ color: palette.pole, metalness: 0.82, roughness: 0.28 });
+    const meshDarkMat = new THREE.MeshStandardMaterial({
+      color: 0x0f172a, roughness: 0.92, transparent: true, opacity: 0.44, side: THREE.DoubleSide
+    });
+    const webbingMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.85 });
+    const buckleMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.75, roughness: 0.35 });
 
-    const floor = style === 'dome_amber'
-      ? new THREE.Mesh(new THREE.CylinderGeometry(1.34, 1.36, 0.06, 20), floorMat)
-      : new THREE.Mesh(new THREE.BoxGeometry(2.18, 0.06, 2.56), floorMat);
-    floor.position.y = 0.04;
-    floor.receiveShadow = true;
-    tg.add(floor);
+    // 바닥 접지 소프트 그림자
+    const aoShadow = new THREE.Mesh(
+      new THREE.PlaneGeometry(3.7, 4.1),
+      new THREE.MeshBasicMaterial({ map: texSoftGlow, color: 0x000000, transparent: true, opacity: 0.36, depthWrite: false })
+    );
+    aoShadow.rotation.x = -Math.PI / 2;
+    aoShadow.position.y = 0.012;
+    tg.add(aoShadow);
 
+    // 1) 그라운드시트 & 욕조형 방수 바닥
     if (style === 'dome_amber') {
-      const dome = new THREE.Mesh(new THREE.SphereGeometry(1.45, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.5), flyMat);
-      dome.scale.set(0.96, 1.04, 1.02);
-      dome.position.set(0, 0.05, -0.05);
-      dome.castShadow = true;
-      tg.add(dome);
+      const domeFootprint = new THREE.Mesh(new THREE.CylinderGeometry(1.42, 1.44, 0.016, 24), groundsheetMat);
+      domeFootprint.position.set(0, 0.018, -0.05);
+      domeFootprint.scale.set(0.96, 1, 1.02);
+      const domeFloor = new THREE.Mesh(new THREE.CylinderGeometry(1.34, 1.35, 0.055, 24), floorMat);
+      domeFloor.position.set(0, 0.048, -0.05);
+      domeFloor.scale.set(0.95, 1, 1.00);
+      domeFloor.receiveShadow = true;
+      const tubRim = new THREE.Mesh(
+        new THREE.CylinderGeometry(1.35, 1.35, 0.14, 24, 1, true, Math.PI * 0.24, Math.PI * 1.52),
+        floorMat
+      );
+      tubRim.position.set(0, 0.11, -0.05);
+      tubRim.scale.set(0.95, 1, 1.00);
+      tg.add(domeFootprint, domeFloor, tubRim);
+    } else {
+      const footprint = new THREE.Mesh(new THREE.BoxGeometry(2.36, 0.016, 2.74), groundsheetMat);
+      footprint.position.y = 0.018;
+      const floorBase = new THREE.Mesh(new THREE.BoxGeometry(2.18, 0.055, 2.56), floorMat);
+      floorBase.position.y = 0.048;
+      floorBase.receiveShadow = true;
+      const tubBack = new THREE.Mesh(new THREE.BoxGeometry(2.20, 0.16, 0.045), floorMat);
+      tubBack.position.set(0, 0.115, -1.27);
+      const tubFrontLip = new THREE.Mesh(new THREE.BoxGeometry(2.16, 0.085, 0.04), floorMat);
+      tubFrontLip.position.set(0, 0.085, 1.26);
+      tg.add(footprint, floorBase, tubBack, tubFrontLip);
+      [-1.08, 1.08].forEach(sx => {
+        const sideW = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.16, 2.56), floorMat);
+        sideW.position.set(sx, 0.115, 0);
+        tg.add(sideW);
+      });
+    }
+
+    // 2) 텐트 외피 · 이너텐트 · 폴대 · 문 개폐 반영
+    if (style === 'dome_amber') {
+      if (doorOpen) {
+        // 열린 상태에서는 출입구 아치를 개방해 내부가 그대로 보이도록 구성
+        const domePhiHalf = 0.72, domeThetaTop = 0.68, domeThetaMax = Math.PI * 0.505;
+        const getDomeArchTheta = (dPhi) => {
+          if (Math.abs(dPhi) >= domePhiHalf) return domeThetaMax;
+          const u = dPhi / domePhiHalf;
+          return domeThetaMax - (domeThetaMax - domeThetaTop) * Math.pow(Math.cos(u * Math.PI * 0.5), 0.78);
+        };
+        const makeOpenDomeGeo = (radius, sx, sy, sz, segU = 48, segV = 18) => {
+          const positions = [], uvs = [], indices = [];
+          for (let j = 0; j <= segV; j++) {
+            const fracV = j / segV;
+            for (let i = 0; i <= segU; i++) {
+              const phi = (i / segU) * Math.PI * 2;
+              let dPhi = phi - Math.PI * 0.5;
+              if (dPhi > Math.PI) dPhi -= Math.PI * 2;
+              if (dPhi < -Math.PI) dPhi += Math.PI * 2;
+              const theta = fracV * getDomeArchTheta(dPhi);
+              const sinT = Math.sin(theta), cosT = Math.cos(theta);
+              const nx = -Math.cos(phi) * sinT, ny = cosT, nz = Math.sin(phi) * sinT;
+              positions.push(nx * radius * sx, ny * radius * sy, nz * radius * sz);
+              uvs.push(nx * 0.55 + 0.5, nz * 0.55 + 0.5);
+            }
+          }
+          for (let j = 0; j < segV; j++) {
+            for (let i = 0; i < segU; i++) {
+              const a = j * (segU + 1) + i, b = (j + 1) * (segU + 1) + i;
+              indices.push(a, b, a + 1, b, b + 1, a + 1);
+            }
+          }
+          const geo = new THREE.BufferGeometry();
+          geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+          geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+          geo.setIndex(indices);
+          geo.computeVertexNormals();
+          return geo;
+        };
+        const domeFly = new THREE.Mesh(makeOpenDomeGeo(1.48, 0.96, 1.04, 1.02), flyMat);
+        domeFly.position.set(0, 0.05, -0.05);
+        domeFly.castShadow = true;
+        const innerDome = new THREE.Mesh(makeOpenDomeGeo(1.415, 0.955, 1.015, 1.005), innerWallMat);
+        innerDome.position.set(0, 0.05, -0.05);
+        tg.add(domeFly, innerDome);
+
+        // 양쪽 말아 올린 도어 플랩
+        [-0.94, 0.94].forEach(sx => {
+          const flap = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.074, 0.90, 10), flyMat);
+          flap.position.set(sx, 0.58, 1.08);
+          flap.rotation.z = sx > 0 ? 0.16 : -0.16;
+          tg.add(flap);
+        });
+      } else {
+        const dome = new THREE.Mesh(new THREE.SphereGeometry(1.48, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.5), flyMat);
+        dome.scale.set(0.96, 1.04, 1.02);
+        dome.position.set(0, 0.05, -0.05);
+        dome.castShadow = true;
+        tg.add(dome);
+      }
       [0.72, -0.72].forEach(ang => {
-        const p = new THREE.Mesh(new THREE.TorusGeometry(1.47, 0.016, 6, 22, Math.PI), poleMat);
+        const p = new THREE.Mesh(new THREE.TorusGeometry(1.495, 0.018, 6, 24, Math.PI), poleMat);
         p.rotation.y = ang;
         p.scale.set(0.96, 1.04, 1.02);
         p.position.set(0, 0.05, -0.05);
         tg.add(p);
       });
     } else if (style === 'ul_sand') {
-      const lRoof = new THREE.Mesh(new THREE.BoxGeometry(0.025, 1.76, 2.72), flyMat);
+      const lRoof = new THREE.Mesh(new THREE.BoxGeometry(0.025, 1.78, 2.74), flyMat);
       lRoof.position.set(-0.63, 0.76, 0); lRoof.rotation.z = -0.71; lRoof.castShadow = true;
-      const rRoof = new THREE.Mesh(new THREE.BoxGeometry(0.025, 1.76, 2.72), flyMat);
+      const rRoof = new THREE.Mesh(new THREE.BoxGeometry(0.025, 1.78, 2.74), flyMat);
       rRoof.position.set(0.63, 0.76, 0); rRoof.rotation.z = 0.71; rRoof.castShadow = true;
+      const ulInnerL = new THREE.Mesh(new THREE.BoxGeometry(0.014, 1.66, 2.60), innerWallMat);
+      ulInnerL.position.set(-0.59, 0.735, -0.02); ulInnerL.rotation.z = -0.71;
+      const ulInnerR = new THREE.Mesh(new THREE.BoxGeometry(0.014, 1.66, 2.60), innerWallMat);
+      ulInnerR.position.set(0.59, 0.735, -0.02); ulInnerR.rotation.z = 0.71;
       const backShape = new THREE.Shape();
-      backShape.moveTo(-1.20, 0); backShape.lineTo(1.20, 0); backShape.lineTo(0, 1.42); backShape.closePath();
+      backShape.moveTo(-1.22, 0); backShape.lineTo(1.22, 0); backShape.lineTo(0, 1.44); backShape.closePath();
       const backTri = new THREE.Mesh(new THREE.ShapeGeometry(backShape), flyMat);
-      backTri.position.set(0, 0.05, -1.35);
-      tg.add(lRoof, rRoof, backTri);
+      backTri.position.set(0, 0.04, -1.36);
+      const ulInnerBack = new THREE.Mesh(new THREE.ShapeGeometry(backShape), innerWallMat);
+      ulInnerBack.scale.set(0.94, 0.94, 1); ulInnerBack.position.set(0, 0.06, -1.31);
+      const ulRearVent = new THREE.Mesh(new THREE.PlaneGeometry(0.82, 0.24), meshDarkMat);
+      ulRearVent.position.set(0, 0.32, -1.298);
+      const ridgeTape = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.024, 2.76), sleeveMat);
+      ridgeTape.position.set(0, 1.445, 0);
+      tg.add(lRoof, rRoof, ulInnerL, ulInnerR, backTri, ulInnerBack, ulRearVent, ridgeTape);
       if (!doorOpen) {
         const frontTri = new THREE.Mesh(new THREE.ShapeGeometry(backShape), flyMat);
-        frontTri.position.set(0, 0.05, 1.35);
+        frontTri.position.set(0, 0.04, 1.36);
         tg.add(frontTri);
+      } else {
+        [-1.02, 1.02].forEach(sx => {
+          const flap = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.074, 1.05, 10), flyMat);
+          flap.position.set(sx, 0.58, 1.33);
+          flap.rotation.z = sx > 0 ? 0.16 : -0.16;
+          tg.add(flap);
+        });
       }
     } else {
-      const archGeo = new THREE.CylinderGeometry(1.18, 1.18, 2.70, 20, 1, true, 0, Math.PI);
+      const archGeo = new THREE.CylinderGeometry(1.18, 1.18, 2.72, 22, 1, true, 0, Math.PI);
       archGeo.rotateZ(Math.PI / 2); archGeo.rotateY(Math.PI / 2);
       const arch = new THREE.Mesh(archGeo, flyMat);
       arch.position.set(0, 0.06, 0); arch.scale.set(1.0, 1.18, 1.0); arch.castShadow = true;
-      const backWall = new THREE.Mesh(new THREE.CircleGeometry(1.18, 18, 0, Math.PI), flyMat);
-      backWall.position.set(0, 0.06, -1.35); backWall.scale.set(1.0, 1.18, 1.0);
-      tg.add(arch, backWall);
+      const innerGeo = new THREE.CylinderGeometry(1.11, 1.11, 2.52, 20, 1, true, 0, Math.PI);
+      innerGeo.rotateZ(Math.PI / 2); innerGeo.rotateY(Math.PI / 2);
+      const innerMesh = new THREE.Mesh(innerGeo, innerWallMat);
+      innerMesh.position.set(0, 0.07, -0.06); innerMesh.scale.set(1.0, 1.14, 1.0);
+      const backWall = new THREE.Mesh(new THREE.CircleGeometry(1.18, 20, 0, Math.PI), flyMat);
+      backWall.position.set(0, 0.06, -1.36); backWall.scale.set(1.0, 1.18, 1.0);
+      const innerBackWall = new THREE.Mesh(new THREE.CircleGeometry(1.11, 20, 0, Math.PI), innerWallMat);
+      innerBackWall.position.set(0, 0.07, -1.31); innerBackWall.scale.set(1.0, 1.14, 1.0);
+      const rearVentMesh = new THREE.Mesh(new THREE.CircleGeometry(0.46, 16, 0, Math.PI), meshDarkMat);
+      rearVentMesh.position.set(0, 0.62, -1.295);
+      const visorGeo = new THREE.CylinderGeometry(1.19, 1.24, 0.48, 20, 1, true, 0.18, Math.PI - 0.36);
+      visorGeo.rotateZ(Math.PI / 2); visorGeo.rotateY(Math.PI / 2);
+      const visorMesh = new THREE.Mesh(visorGeo, flyMat);
+      visorMesh.position.set(0, 0.07, 1.48); visorMesh.scale.set(1.0, 1.18, 1.0);
+      tg.add(arch, innerMesh, backWall, innerBackWall, rearVentMesh, visorMesh);
       if (!doorOpen) {
-        const frontWall = new THREE.Mesh(new THREE.CircleGeometry(1.18, 18, 0, Math.PI), flyMat);
+        const frontWall = new THREE.Mesh(new THREE.CircleGeometry(1.18, 20, 0, Math.PI), flyMat);
         frontWall.position.set(0, 0.06, 1.35); frontWall.scale.set(1.0, 1.18, 1.0);
         tg.add(frontWall);
+      } else {
+        [-1.04, 1.04].forEach(sx => {
+          const flap = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.074, 1.08, 10), flyMat);
+          flap.position.set(sx, 0.58, 1.30);
+          flap.rotation.z = sx > 0 ? 0.16 : -0.16;
+          tg.add(flap);
+        });
       }
-      [-1.24, 0, 1.24].forEach(pz => {
-        const pole = new THREE.Mesh(new THREE.TorusGeometry(1.21, 0.015, 6, 20, Math.PI), poleMat);
+      [-1.26, 0, 1.26].forEach(pz => {
+        const sleeve = new THREE.Mesh(new THREE.TorusGeometry(1.195, 0.030, 6, 22, Math.PI), sleeveMat);
+        sleeve.position.set(0, 0.06, pz); sleeve.scale.set(1.0, 1.18, 1.0);
+        const pole = new THREE.Mesh(new THREE.TorusGeometry(1.22, 0.015, 6, 22, Math.PI), poleMat);
         pole.position.set(0, 0.06, pz); pole.scale.set(1.0, 1.18, 1.0);
-        tg.add(pole);
+        tg.add(sleeve, pole);
       });
     }
 
-    tg.userData.isRemoteOwned = true;
+    // 3) 실내 천장 기어 로프트 & 걸이식 캠핑 랜턴
+    const loftCfg = style === 'ul_sand'
+      ? { y: 1.04, w: 0.34, d: 0.48, z: -0.20 }
+      : (style === 'dome_amber' ? { y: 1.16, w: 0.58, d: 0.50, z: -0.12 } : { y: 1.16, w: 0.76, d: 0.62, z: -0.20 });
+    const gearLoft = new THREE.Mesh(new THREE.PlaneGeometry(loftCfg.w, loftCfg.d), meshDarkMat);
+    gearLoft.rotation.x = Math.PI / 2;
+    gearLoft.position.set(0, loftCfg.y, loftCfg.z);
+    const loftPouch = new THREE.Mesh(
+      new THREE.BoxGeometry(0.15, 0.048, 0.11),
+      new THREE.MeshStandardMaterial({ color: 0xea580c, map: texRipstop, roughness: 0.72 })
+    );
+    loftPouch.position.set(loftCfg.w * 0.16, loftCfg.y + 0.028, loftCfg.z + 0.02);
+    loftPouch.rotation.y = 0.28;
+    const loftBeanie = new THREE.Mesh(
+      new THREE.SphereGeometry(0.058, 8, 6),
+      new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.92 })
+    );
+    loftBeanie.scale.set(1.15, 0.42, 1.0);
+    loftBeanie.position.set(-loftCfg.w * 0.16, loftCfg.y + 0.024, loftCfg.z - 0.04);
+    tg.add(gearLoft, loftPouch, loftBeanie);
+
+    const lanternY = style === 'dome_amber' ? 1.30 : (style === 'ul_sand' ? 1.20 : 1.24);
+    const lanternZ = style === 'dome_amber' ? -0.05 : -0.10;
+    const lanternG = new THREE.Group();
+    const lHook = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.08, 6), buckleMat);
+    lHook.position.y = 0.06;
+    const lCap = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.048, 0.028, 10), webbingMat);
+    lCap.position.y = 0.015;
+    const lanternBulbMat = new THREE.MeshStandardMaterial({
+      color: 0xfff8e7, emissive: 0xffb347, emissiveIntensity: isNightOrDusk ? 2.1 : 0.7, roughness: 0.2
+    });
+    const lBulb = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.032, 0.072, 10), lanternBulbMat);
+    lBulb.position.y = -0.032;
+    const lBot = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.038, 0.018, 10), webbingMat);
+    lBot.position.y = -0.074;
+    const lanternGlow = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: texSoftGlow, color: 0xffcf75, transparent: true, opacity: isNightOrDusk ? 0.72 : 0.25,
+      blending: THREE.AdditiveBlending, depthWrite: false
+    }));
+    lanternGlow.position.y = -0.032;
+    lanternGlow.scale.set(0.55, 0.55, 1);
+    lanternG.add(lHook, lCap, lBulb, lBot, lanternGlow);
+    lanternG.position.set(0, lanternY, lanternZ);
+    tg.add(lanternG);
+
+    // 4) 실내 백패킹 장비 풀세트 (에어매트 · 다운 침낭 · 베개 · 담요 · 테이블 · 커피 머그 · 보온병 · 라디오 · 등산화)
+    const padMat = new THREE.MeshStandardMaterial({ color: 0xd97706, map: texRipstop, roughness: 0.68 });
+    const airPad = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.068, 1.88), padMat);
+    airPad.position.set(-0.46, 0.105, -0.08);
+    airPad.receiveShadow = true;
+    tg.add(airPad);
+
+    const bagMat = new THREE.MeshStandardMaterial({ color: 0x1e3a5f, map: texRipstop, roughness: 0.72 });
+    const bagLinerMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, roughness: 0.86 });
+    [
+      { z: -0.68, w: 0.56, r: 0.092, y: 0.210 },
+      { z: -0.45, w: 0.60, r: 0.098, y: 0.215 },
+      { z: -0.22, w: 0.60, r: 0.100, y: 0.218 },
+      { z:  0.01, w: 0.58, r: 0.098, y: 0.215 },
+      { z:  0.24, w: 0.54, r: 0.094, y: 0.212 },
+      { z:  0.46, w: 0.48, r: 0.088, y: 0.206 }
+    ].forEach(bf => {
+      const seg = new THREE.Mesh(new THREE.CylinderGeometry(bf.r, bf.r, bf.w, 10), bagMat);
+      seg.rotation.z = Math.PI / 2;
+      seg.scale.set(0.88, 1.0, 1.38);
+      seg.position.set(-0.46, bf.y, bf.z);
+      tg.add(seg);
+      [-bf.w * 0.5, bf.w * 0.5].forEach(ex => {
+        const cap = new THREE.Mesh(new THREE.SphereGeometry(bf.r * 0.92, 8, 6), bagMat);
+        cap.scale.set(0.65, 0.88, 1.32);
+        cap.position.set(-0.46 + ex, bf.y, bf.z);
+        tg.add(cap);
+      });
+    });
+
+    const footBox = new THREE.Mesh(new THREE.SphereGeometry(0.19, 10, 8), bagMat);
+    footBox.scale.set(1.08, 0.68, 0.85);
+    footBox.position.set(-0.46, 0.225, 0.67);
+    const bagHood = new THREE.Mesh(new THREE.TorusGeometry(0.245, 0.068, 8, 14, Math.PI), bagMat);
+    bagHood.rotation.x = Math.PI / 2;
+    bagHood.position.set(-0.46, 0.215, -0.92);
+    const hoodLiner = new THREE.Mesh(new THREE.CircleGeometry(0.22, 12), bagLinerMat);
+    hoodLiner.rotation.x = -Math.PI / 2;
+    hoodLiner.position.set(-0.46, 0.175, -0.92);
+    const bagZipFlap = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.024, 1.18), trimMat);
+    bagZipFlap.position.set(-0.145, 0.225, -0.18);
+    tg.add(footBox, bagHood, hoodLiner, bagZipFlap);
+
+    const pillowMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, map: texRipstop, roughness: 0.78 });
+    const pillowMid = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), pillowMat);
+    pillowMid.scale.set(1.45, 0.42, 0.92);
+    pillowMid.position.set(-0.46, 0.225, -0.92);
+    tg.add(pillowMid);
+    [-0.12, 0.12].forEach(px => {
+      const lobe = new THREE.Mesh(new THREE.SphereGeometry(0.105, 8, 6), pillowMat);
+      lobe.scale.set(0.92, 0.56, 1.05);
+      lobe.position.set(-0.46 + px, 0.232, -0.92);
+      tg.add(lobe);
+    });
+
+    const foldedBlanket = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.085, 0.088, 0.42, 10),
+      new THREE.MeshStandardMaterial({ color: 0x7c2d12, roughness: 0.94 })
+    );
+    foldedBlanket.rotation.z = Math.PI / 2;
+    foldedBlanket.rotation.y = 0.22;
+    foldedBlanket.scale.set(1.0, 1.0, 1.35);
+    foldedBlanket.position.set(-0.42, 0.165, 0.96);
+    tg.add(foldedBlanket);
+
+    // 알루미늄 롤탑 테이블 + X 프레임 다리
+    const tblMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.30, metalness: 0.80 });
+    for (let si = 0; si < 6; si++) {
+      const slat = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.016, 0.056), tblMat);
+      slat.position.set(0.42, 0.275, -0.05 + si * 0.068);
+      tg.add(slat);
+    }
+    [-0.02, 0.26].forEach(tz => {
+      const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.50, 6), tblMat);
+      bar.rotation.z = Math.PI / 2;
+      bar.position.set(0.42, 0.258, tz);
+      tg.add(bar);
+    });
+    [[-0.24, 0.12], [0.24, 0.12]].forEach(([lx, lz]) => {
+      const xLeg1 = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.34, 6), tblMat);
+      xLeg1.position.set(0.42 + lx, 0.16, lz); xLeg1.rotation.x = 0.62;
+      const xLeg2 = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.34, 6), tblMat);
+      xLeg2.position.set(0.42 + lx, 0.16, lz); xLeg2.rotation.x = -0.62;
+      tg.add(xLeg1, xLeg2);
+    });
+
+    // 법랑 커피 머그컵 + 보온병 + 미니 캠핑 라디오
+    const mugMat = new THREE.MeshStandardMaterial({ color: 0x0f766e, roughness: 0.32, metalness: 0.25 });
+    const mug = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.035, 0.078, 10), mugMat);
+    mug.position.set(0.35, 0.322, 0.14);
+    const coffeeTop = new THREE.Mesh(
+      new THREE.CircleGeometry(0.034, 10),
+      new THREE.MeshStandardMaterial({ color: 0x2b160c, roughness: 0.15 })
+    );
+    coffeeTop.rotation.x = -Math.PI / 2;
+    coffeeTop.position.set(0.35, 0.354, 0.14);
+    const mugHandle = new THREE.Mesh(new THREE.TorusGeometry(0.022, 0.005, 5, 8, Math.PI), mugMat);
+    mugHandle.rotation.z = -Math.PI / 2;
+    mugHandle.position.set(0.388, 0.322, 0.14);
+
+    const thermos = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.034, 0.036, 0.20, 10),
+      new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.20, metalness: 0.88 })
+    );
+    thermos.position.set(0.54, 0.382, 0.06);
+    const thermosCap = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.033, 0.035, 0.048, 10),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45 })
+    );
+    thermosCap.position.set(0.54, 0.518, 0.06);
+
+    const radioG = new THREE.Group();
+    const radioBody = new THREE.Mesh(
+      new THREE.BoxGeometry(0.115, 0.068, 0.048),
+      new THREE.MeshStandardMaterial({ color: 0x3b4d3e, roughness: 0.58, metalness: 0.18 })
+    );
+    radioBody.position.y = 0.034;
+    const radioGrill = new THREE.Mesh(
+      new THREE.BoxGeometry(0.052, 0.046, 0.008),
+      new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 })
+    );
+    radioGrill.position.set(-0.022, 0.034, 0.023);
+    const radioDial = new THREE.Mesh(
+      new THREE.BoxGeometry(0.038, 0.018, 0.006),
+      new THREE.MeshStandardMaterial({ color: 0xfef3c7, emissive: 0xffa94d, emissiveIntensity: 0.45, roughness: 0.3 })
+    );
+    radioDial.position.set(0.028, 0.044, 0.023);
+    radioG.add(radioBody, radioGrill, radioDial);
+    radioG.position.set(0.51, 0.283, 0.22);
+    radioG.rotation.y = -0.45;
+    tg.add(mug, coffeeTop, mugHandle, thermos, thermosCap, radioG);
+
+    // 출입구 앞 등산화 한 켤레
+    const bootSoleM = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.92 });
+    const bootUpperM = new THREE.MeshStandardMaterial({ color: 0x5c3d28, roughness: 0.84 });
+    [-0.13, 0.08].forEach((bx, idx) => {
+      const bG = new THREE.Group();
+      const sole = new THREE.Mesh(new THREE.BoxGeometry(0.118, 0.036, 0.275), bootSoleM);
+      sole.position.y = 0.018;
+      const upper = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.088, 0.23), bootUpperM);
+      upper.position.set(0, 0.072, -0.01);
+      const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.058, 0.075, 8), bagLinerMat);
+      cuff.position.set(0, 0.142, -0.058);
+      bG.add(sole, upper, cuff);
+      bG.position.set((style === 'dome_amber' ? 0.46 : 0.56) + bx, 0.088, style === 'dome_amber' ? 0.72 : 0.94);
+      bG.rotation.y = idx === 0 ? -0.15 : 0.14;
+      tg.add(bG);
+    });
+
+    // 5) 설경 시 지붕 적설 덮개
+    const snowCapGroup = new THREE.Group();
+    const tSnowMat = new THREE.MeshStandardMaterial({
+      color: 0xf4f8fc, map: texSnowAlbedo, roughness: 0.62, metalness: 0.02
+    });
+    if (style === 'dome_amber') {
+      const domeSnow = new THREE.Mesh(new THREE.SphereGeometry(1.535, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.28), tSnowMat);
+      domeSnow.position.set(0, 0.075, -0.05);
+      domeSnow.scale.set(0.96, 1.04, 1.02);
+      snowCapGroup.add(domeSnow);
+    } else if (style === 'ul_sand') {
+      const sL = new THREE.Mesh(new THREE.BoxGeometry(0.045, 1.28, 2.66), tSnowMat);
+      sL.position.set(-0.50, 0.99, 0); sL.rotation.z = -0.71;
+      const sR = new THREE.Mesh(new THREE.BoxGeometry(0.045, 1.28, 2.66), tSnowMat);
+      sR.position.set(0.50, 0.99, 0); sR.rotation.z = 0.71;
+      snowCapGroup.add(sL, sR);
+    } else {
+      const archSnowGeo = new THREE.CylinderGeometry(1.24, 1.24, 2.68, 20, 1, true, Math.PI * 0.22, Math.PI * 0.56);
+      archSnowGeo.rotateZ(Math.PI / 2); archSnowGeo.rotateY(Math.PI / 2);
+      const archSnow = new THREE.Mesh(archSnowGeo, tSnowMat);
+      archSnow.position.set(0, 0.08, 0); archSnow.scale.set(1.0, 1.18, 1.0);
+      snowCapGroup.add(archSnow);
+    }
+    snowCapGroup.visible = state.weather === 'snow';
+    tg.add(snowCapGroup);
+
+    tg.userData = {
+      isRemoteOwned: true,
+      flyMat,
+      innerWallMat,
+      lanternBulbMat,
+      lanternGlow,
+      snowCapGroup
+    };
     scene.add(tg);
     return tg;
   }
@@ -10826,6 +11201,21 @@
     }
 
     updateTentLanternVisuals();
+    const isNightOrDuskRemote = v.night > 0.12;
+    remotePlayers.forEach(rp => {
+      if (!rp.tentGroup || !rp.tentGroup.userData) return;
+      const ud = rp.tentGroup.userData;
+      if (ud.lanternBulbMat) ud.lanternBulbMat.emissiveIntensity = isNightOrDuskRemote ? 2.1 : 0.7;
+      if (ud.lanternGlow && ud.lanternGlow.material) ud.lanternGlow.material.opacity = isNightOrDuskRemote ? 0.72 : 0.25;
+      if (ud.flyMat) {
+        ud.flyMat.emissive.setHex(isNightOrDuskRemote ? 0xff8c32 : 0x000000);
+        ud.flyMat.emissiveIntensity = isNightOrDuskRemote ? 0.22 : 0.0;
+      }
+      if (ud.innerWallMat) {
+        ud.innerWallMat.emissive.setHex(isNightOrDuskRemote ? 0xffa94d : 0x000000);
+        ud.innerWallMat.emissiveIntensity = isNightOrDuskRemote ? 0.30 : 0.0;
+      }
+    });
     if (rebuildIbl) {
       updateSkyEnvironmentMap(v.topC, v.midC, v.horC, v.hemiGndC, v.night);
     }
@@ -10862,6 +11252,15 @@
       tentFlyMatRef.roughness = isRain ? 0.22 : (isSnow ? 0.58 : 0.48);
       tentFlyMatRef.metalness = isRain ? 0.14 : 0.06;
     }
+    remotePlayers.forEach(rp => {
+      if (!rp.tentGroup || !rp.tentGroup.userData) return;
+      const ud = rp.tentGroup.userData;
+      if (ud.snowCapGroup) ud.snowCapGroup.visible = isSnow;
+      if (ud.flyMat) {
+        ud.flyMat.roughness = isRain ? 0.22 : (isSnow ? 0.58 : 0.48);
+        ud.flyMat.metalness = isRain ? 0.14 : 0.06;
+      }
+    });
 
     // 지형 및 원경 산맥 정점 컬러 설경 전환
     scene.traverse(obj => {
@@ -11073,8 +11472,8 @@
 
   function toggleEnterTent() {
     if (!state.tentPitched || !tentGroup || !tentGroup.userData.isOwnEquipment) {
-      pitchTentAtPlayer(state.tentStyle);
-      showToast('⛺ 현재 위치에 내 텐트를 먼저 설치했습니다.');
+      showToast('⛺ 먼저 본인의 텐트를 설치해 주세요.');
+      return;
     }
     state.sitting = false;
     state.insideTent = !state.insideTent;
@@ -11126,7 +11525,8 @@
 
   function toggleLieDown() {
     if (!state.tentPitched || !tentGroup || !tentGroup.userData.isOwnEquipment) {
-      pitchTentAtPlayer(state.tentStyle);
+      showToast('⛺ 먼저 본인의 텐트를 설치해 주세요.');
+      return;
     }
     if (!state.insideTent) {
       state.insideTent = true;
