@@ -7385,7 +7385,21 @@
       const app = initializeApp(cfg);
       mpAuth = getAuth(app);
       mpDb = getFirestore(app);
-      // 동적 임포트된 Firestore 헬퍼를 클로저 전역으로 보관해 pushMyMultiplayerState에서 사용
+
+      // 접속 인증 완료 후 실시간 멀티플레이 동기화 시작
+      if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+        const cred = await signInWithCustomToken(mpAuth, __initial_auth_token);
+        mpUser = cred.user;
+      } else {
+        const cred = await signInAnonymously(mpAuth);
+        mpUser = cred.user;
+      }
+      if (!mpUser) {
+        updateOnlineCountUI();
+        return;
+      }
+
+      // 동적 임포트된 동기화 헬퍼를 클로저 전역으로 보관해 pushMyMultiplayerState에서 사용
       window.__mpFsHelpers = { doc, setDoc, deleteDoc };
       const playersCol = collection(mpDb, 'artifacts', mpAppId, 'public', 'data', 'players');
       mpUnsub = onSnapshot(playersCol, (snapshot) => {
