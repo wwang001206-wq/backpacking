@@ -1131,6 +1131,20 @@
           x = res.x;
           z = res.z;
         }
+        if (rp && rp.chairGroup) {
+          const cPos = rp.chairGroup.position;
+          if (curY <= cPos.y + 1.2 && curY >= cPos.y - 1.2) {
+            const dx = x - cPos.x;
+            const dz = z - cPos.z;
+            const minD = 0.42 + playerRad;
+            const distSq = dx * dx + dz * dz;
+            if (distSq < minD * minD) {
+              const dist = Math.sqrt(distSq) || 0.001;
+              x = cPos.x + (dx / dist) * minD;
+              z = cPos.z + (dz / dist) * minD;
+            }
+          }
+        }
       });
     }
 
@@ -7238,130 +7252,275 @@
 
     const shellMainMat = new THREE.MeshStandardMaterial({
       color: outfit.jacketCol, map: texRipstop, normalMap: texRipstopNormal,
-      normalScale: new THREE.Vector2(0.45, 0.45), roughness: 0.68, metalness: 0.03
+      normalScale: new THREE.Vector2(0.48, 0.48), roughness: 0.68, metalness: 0.03
     });
     const shellDarkMat = new THREE.MeshStandardMaterial({
       color: outfit.yokeCol, map: texRipstop, normalMap: texRipstopNormal,
-      normalScale: new THREE.Vector2(0.45, 0.45), roughness: 0.72, metalness: 0.04
+      normalScale: new THREE.Vector2(0.48, 0.48), roughness: 0.72, metalness: 0.04
     });
     const innerCreamMat = new THREE.MeshStandardMaterial({ color: 0xe3dac6, roughness: 0.88 });
     const gaiterMat = new THREE.MeshStandardMaterial({ color: 0x2c3035, roughness: 0.94 });
+    const mustardMat = new THREE.MeshStandardMaterial({ color: 0xb88635, roughness: 0.64 });
     const pantsMat = new THREE.MeshStandardMaterial({ color: outfit.pantsCol, map: texRipstop, roughness: 0.86 });
+    const pantsPocketMat = new THREE.MeshStandardMaterial({
+      color: outfit.pantsCol.clone().multiplyScalar(0.84), map: texRipstop, roughness: 0.88
+    });
+    const mudDustMat = new THREE.MeshStandardMaterial({ color: 0x4b4336, roughness: 0.95 });
     const bootLeatherMat = new THREE.MeshStandardMaterial({ color: 0x4b3526, roughness: 0.84 });
+    const bootSuedeMat = new THREE.MeshStandardMaterial({ color: 0x36261c, roughness: 0.92 });
+    const bootRandMat = new THREE.MeshStandardMaterial({ color: 0x3e352b, roughness: 0.94 });
     const soleMat = new THREE.MeshStandardMaterial({ color: 0x201d19, roughness: 0.94 });
     const skinMat = new THREE.MeshStandardMaterial({ color: 0xdcb08e, roughness: 0.74 });
+    const lipMat = new THREE.MeshStandardMaterial({ color: 0x8a5b4e, roughness: 0.78 });
     const hairMat = new THREE.MeshStandardMaterial({ color: 0x211e1c, roughness: 0.88 });
+    const eyeMat = new THREE.MeshStandardMaterial({ color: 0x181618, roughness: 0.24 });
+    const eyeShineMat = new THREE.MeshBasicMaterial({ color: 0xf1f5f9 });
     const beanieMat = new THREE.MeshStandardMaterial({ color: outfit.beanieCol, roughness: 0.94 });
     const beanieCuffMat = new THREE.MeshStandardMaterial({ color: outfit.beanieCuffCol, roughness: 0.95 });
-    const packOliveMat = new THREE.MeshStandardMaterial({ color: 0x48503e, map: texRipstop, roughness: 0.78 });
+    const packOliveMat = new THREE.MeshStandardMaterial({
+      color: 0x48503e, map: texRipstop, normalMap: texRipstopNormal,
+      normalScale: new THREE.Vector2(0.62, 0.62), roughness: 0.78, metalness: 0.03
+    });
     const packEarthMat = new THREE.MeshStandardMaterial({ color: 0x3a3d33, map: texRipstop, roughness: 0.84 });
     const webbingMat = new THREE.MeshStandardMaterial({ color: 0x222428, roughness: 0.88 });
+    const paracordMat = new THREE.MeshStandardMaterial({ color: 0x7a5c3e, roughness: 0.90 });
     const mutedPadMat = new THREE.MeshStandardMaterial({ color: 0x3d433b, roughness: 0.90 });
+    const nalgeneMat = new THREE.MeshStandardMaterial({
+      color: 0x5c664a, roughness: 0.36, metalness: 0.04, transparent: true, opacity: 0.82
+    });
+    const titaniumMat = new THREE.MeshStandardMaterial({ color: 0xa2acb6, metalness: 0.62, roughness: 0.48 });
     const poleCarbonMat = new THREE.MeshStandardMaterial({ color: 0x272a2f, metalness: 0.35, roughness: 0.46 });
     const corkGripMat = new THREE.MeshStandardMaterial({ color: 0x9c7248, roughness: 0.92 });
+    const pouchMat = new THREE.MeshStandardMaterial({ color: 0x3a3228, roughness: 0.88 });
 
     const bodyPivot = new THREE.Group();
     g.add(bodyPivot);
 
-    // 바닥 접지 그림자
+    // 바닥 접지 소프트 그림자
     const charShadow = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.92, 0.92),
-      new THREE.MeshBasicMaterial({ map: texSoftGlow, color: 0x000000, transparent: true, opacity: 0.30, depthWrite: false })
+      new THREE.PlaneGeometry(0.96, 0.96),
+      new THREE.MeshBasicMaterial({ map: texSoftGlow, color: 0x000000, transparent: true, opacity: 0.34, depthWrite: false })
     );
     charShadow.rotation.x = -Math.PI / 2;
     charShadow.position.y = 0.015;
     g.add(charShadow);
 
-    // 3.8등신 골반 & 와이드 카고팬츠 + 미드컷 등산화
-    const pelvis = new THREE.Mesh(new THREE.SphereGeometry(0.182, 12, 10), pantsMat);
+    // 골반 이음새
+    const pelvis = new THREE.Mesh(new THREE.SphereGeometry(0.184, 14, 10), pantsMat);
     pelvis.scale.set(1.14, 0.64, 0.88);
     pelvis.position.set(0, 0.56, 0);
     bodyPivot.add(pelvis);
 
+    // 다리 (와이드 카고팬츠 + 사이드 포켓 + 흙먼지 밑단 + 미드컷 등산화 풀 디테일)
     const makeLeg = (sx) => {
       const legG = new THREE.Group();
       legG.position.set(sx, 0.56, 0);
-      const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.100, 0.106, 0.24, 10), pantsMat);
+
+      const hipCap = new THREE.Mesh(new THREE.SphereGeometry(0.104, 10, 8), pantsMat);
+      const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.102, 0.108, 0.24, 12), pantsMat);
       thigh.position.y = -0.12;
       thigh.castShadow = true;
-      legG.add(thigh);
+
+      const cargoPocket = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.115, 0.10), pantsPocketMat);
+      cargoPocket.position.set(sx < 0 ? -0.100 : 0.100, -0.13, 0.008);
+      legG.add(hipCap, thigh, cargoPocket);
 
       const kneePivot = new THREE.Group();
       kneePivot.position.set(0, -0.24, 0);
-      const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.102, 0.090, 0.22, 10), pantsMat);
-      shin.position.y = -0.11;
+      const knee = new THREE.Mesh(new THREE.SphereGeometry(0.102, 10, 8), pantsMat);
+      knee.position.set(0, 0, 0.008);
+      const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.104, 0.094, 0.17, 12), pantsMat);
+      shin.position.y = -0.085;
       shin.castShadow = true;
+      const shinDustHem = new THREE.Mesh(new THREE.CylinderGeometry(0.094, 0.088, 0.055, 12), mudDustMat);
+      shinDustHem.position.y = -0.192;
+      shinDustHem.castShadow = true;
 
-      const bootBody = new THREE.Mesh(new THREE.SphereGeometry(0.078, 10, 8), bootLeatherMat);
-      bootBody.scale.set(1.0, 0.74, 1.56);
-      bootBody.position.set(0, -0.264, 0.042);
-      const sole = new THREE.Mesh(new THREE.CylinderGeometry(0.079, 0.084, 0.036, 10), soleMat);
+      const anklePivot = new THREE.Group();
+      anklePivot.position.set(0, -0.22, 0);
+      const bootAnkle = new THREE.Mesh(new THREE.CylinderGeometry(0.064, 0.070, 0.068, 10), bootSuedeMat);
+      bootAnkle.position.set(0, -0.006, -0.010);
+      const bootBody = new THREE.Mesh(new THREE.SphereGeometry(0.078, 12, 8), bootLeatherMat);
+      bootBody.scale.set(1.00, 0.74, 1.56);
+      bootBody.position.set(0, -0.044, 0.042);
+      bootBody.castShadow = true;
+      const bootToeCap = new THREE.Mesh(new THREE.SphereGeometry(0.064, 8, 6), bootRandMat);
+      bootToeCap.scale.set(1.02, 0.62, 0.96);
+      bootToeCap.position.set(0, -0.054, 0.128);
+      const bootRand = new THREE.Mesh(new THREE.CylinderGeometry(0.080, 0.082, 0.022, 12), bootRandMat);
+      bootRand.scale.set(1.00, 1.0, 1.62);
+      bootRand.position.set(0, -0.068, 0.044);
+      const bootLaces = new THREE.Mesh(new THREE.BoxGeometry(0.040, 0.014, 0.072), paracordMat);
+      bootLaces.position.set(0, 0.002, 0.060);
+      bootLaces.rotation.x = 0.30;
+      const sole = new THREE.Mesh(new THREE.CylinderGeometry(0.079, 0.084, 0.036, 12), soleMat);
       sole.scale.set(1.02, 1.0, 1.66);
-      sole.position.set(0, -0.308, 0.044);
+      sole.position.set(0, -0.088, 0.044);
+      anklePivot.add(bootAnkle, bootBody, bootToeCap, bootRand, bootLaces, sole);
 
-      kneePivot.add(shin, bootBody, sole);
+      kneePivot.add(knee, shin, shinDustHem, anklePivot);
       legG.add(kneePivot);
       bodyPivot.add(legG);
-      return { hip: legG, knee: kneePivot };
+      return { hip: legG, knee: kneePivot, ankle: anklePivot };
     };
     const leftLegRig = makeLeg(-0.114);
     const rightLegRig = makeLeg(0.114);
 
-    // 상체 피벗 (3.8등신 오버핏 곡면 테크 쉘 자켓 + 투톤 래글런 어깨 요크 + 넥게이터)
+    // 상체 피벗 (내 캐릭터와 동일한 일체형 곡면 테크 쉘 자켓 + 래글런 요크 + 지퍼 + 후드 + 넥게이터)
     const upperBodyPivot = new THREE.Group();
     upperBodyPivot.position.set(0, 0.56, 0);
     bodyPivot.add(upperBodyPivot);
 
     const torsoPts = [
       new THREE.Vector2(0.001, 0.000),
-      new THREE.Vector2(0.204, 0.012),
-      new THREE.Vector2(0.214, 0.120),
-      new THREE.Vector2(0.206, 0.260),
-      new THREE.Vector2(0.184, 0.375),
-      new THREE.Vector2(0.102, 0.436)
+      new THREE.Vector2(0.202, 0.002),
+      new THREE.Vector2(0.214, 0.055),
+      new THREE.Vector2(0.212, 0.145),
+      new THREE.Vector2(0.206, 0.245),
+      new THREE.Vector2(0.198, 0.325),
+      new THREE.Vector2(0.180, 0.382),
+      new THREE.Vector2(0.144, 0.418),
+      new THREE.Vector2(0.098, 0.436)
     ];
-    const torso = new THREE.Mesh(new THREE.LatheGeometry(torsoPts, 18), shellMainMat);
+    const torso = new THREE.Mesh(new THREE.LatheGeometry(torsoPts, 24), shellMainMat);
     torso.scale.set(1.11, 1.0, 0.86);
     torso.castShadow = true;
     upperBodyPivot.add(torso);
 
     const yokePts = [
       new THREE.Vector2(0.205, 0.285),
-      new THREE.Vector2(0.186, 0.382),
-      new THREE.Vector2(0.104, 0.440)
+      new THREE.Vector2(0.202, 0.332),
+      new THREE.Vector2(0.184, 0.386),
+      new THREE.Vector2(0.148, 0.422),
+      new THREE.Vector2(0.100, 0.440)
     ];
-    const shoulderYoke = new THREE.Mesh(new THREE.LatheGeometry(yokePts, 18), shellDarkMat);
+    const shoulderYoke = new THREE.Mesh(new THREE.LatheGeometry(yokePts, 24), shellDarkMat);
     shoulderYoke.scale.set(1.115, 1.0, 0.875);
+    shoulderYoke.castShadow = true;
     upperBodyPivot.add(shoulderYoke);
 
-    const innerHem = new THREE.Mesh(new THREE.CylinderGeometry(0.198, 0.204, 0.060, 14), innerCreamMat);
+    const zipCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 0.014, 0.184),
+      new THREE.Vector3(0, 0.145, 0.186),
+      new THREE.Vector3(0, 0.275, 0.178),
+      new THREE.Vector3(0, 0.370, 0.159),
+      new THREE.Vector3(0, 0.428, 0.112)
+    ]);
+    const centerZip = new THREE.Mesh(new THREE.TubeGeometry(zipCurve, 14, 0.0055, 6, false), webbingMat);
+    const zipPull = new THREE.Mesh(new THREE.BoxGeometry(0.009, 0.025, 0.009), paracordMat);
+    zipPull.position.set(0, 0.376, 0.162);
+    const chestZipL = new THREE.Mesh(new THREE.BoxGeometry(0.007, 0.092, 0.009), webbingMat);
+    chestZipL.position.set(0.102, 0.268, 0.166);
+    chestZipL.rotation.z = -0.14;
+    chestZipL.rotation.y = 0.22;
+    upperBodyPivot.add(centerZip, zipPull, chestZipL);
+
+    const jacketHem = new THREE.Mesh(new THREE.TorusGeometry(0.206, 0.013, 8, 22), shellDarkMat);
+    jacketHem.rotation.x = Math.PI / 2;
+    jacketHem.scale.set(1.11, 0.86, 1.0);
+    jacketHem.position.y = 0.008;
+    const innerHem = new THREE.Mesh(new THREE.CylinderGeometry(0.198, 0.204, 0.062, 18), innerCreamMat);
     innerHem.scale.set(1.09, 1.0, 0.85);
-    innerHem.position.y = -0.020;
-    const gaiter = new THREE.Mesh(new THREE.CylinderGeometry(0.092, 0.106, 0.092, 12), gaiterMat);
-    gaiter.position.set(0, 0.464, 0.004);
-    const foldedHood = new THREE.Mesh(new THREE.TorusGeometry(0.116, 0.032, 8, 14, Math.PI * 1.15), shellDarkMat);
+    innerHem.position.y = -0.022;
+    const highCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.104, 0.122, 0.076, 16), shellDarkMat);
+    highCollar.position.set(0, 0.440, 0);
+
+    const foldedHood = new THREE.Mesh(new THREE.TorusGeometry(0.118, 0.034, 8, 16, Math.PI * 1.15), shellDarkMat);
     foldedHood.rotation.x = Math.PI / 2 + 0.26;
     foldedHood.rotation.z = Math.PI * 0.92;
     foldedHood.position.set(0, 0.425, -0.048);
-    upperBodyPivot.add(innerHem, gaiter, foldedHood);
+    foldedHood.castShadow = true;
 
-    // 드롭숄더 팔
+    const gaiterBase = new THREE.Mesh(new THREE.CylinderGeometry(0.092, 0.104, 0.088, 16), gaiterMat);
+    gaiterBase.position.set(0, 0.466, 0.004);
+    const gaiterFold1 = new THREE.Mesh(new THREE.TorusGeometry(0.092, 0.020, 8, 16), gaiterMat);
+    gaiterFold1.rotation.x = Math.PI / 2 + 0.08;
+    gaiterFold1.position.set(0, 0.456, 0.006);
+    const gaiterFold2 = new THREE.Mesh(new THREE.TorusGeometry(0.086, 0.017, 8, 16), gaiterMat);
+    gaiterFold2.rotation.x = Math.PI / 2 - 0.06;
+    gaiterFold2.position.set(0, 0.492, 0.004);
+    upperBodyPivot.add(jacketHem, innerHem, highCollar, foldedHood, gaiterBase, gaiterFold1, gaiterFold2);
+
+    const scarfTail = new THREE.Group();
+    scarfTail.position.set(-0.066, 0.415, 0.136);
+    const cord1 = new THREE.Mesh(new THREE.CylinderGeometry(0.0038, 0.0038, 0.092, 6), paracordMat);
+    cord1.position.set(0, -0.046, 0);
+    const cordTip = new THREE.Mesh(new THREE.CylinderGeometry(0.0065, 0.0065, 0.016, 6), webbingMat);
+    cordTip.position.set(0, -0.095, 0);
+    scarfTail.add(cord1, cordTip);
+    upperBodyPivot.add(scarfTail);
+
+    // 몸통-어깨 연결 브리지 & 겨드랑이 거셋
+    [-1, 1].forEach(side => {
+      const shoulderBridge = new THREE.Mesh(new THREE.SphereGeometry(0.088, 12, 10), shellDarkMat);
+      shoulderBridge.scale.set(1.18, 0.96, 1.02);
+      shoulderBridge.position.set(side * 0.184, 0.356, 0.002);
+      shoulderBridge.rotation.z = side * -0.44;
+      shoulderBridge.castShadow = true;
+
+      const armpitGusset = new THREE.Mesh(new THREE.SphereGeometry(0.072, 10, 8), shellMainMat);
+      armpitGusset.scale.set(0.95, 1.05, 0.96);
+      armpitGusset.position.set(side * 0.194, 0.296, 0.002);
+      upperBodyPivot.add(shoulderBridge, armpitGusset);
+    });
+
+    // 드롭숄더 곡면 소매 팔
+    const upperSleevePts = [
+      new THREE.Vector2(0.068, -0.205),
+      new THREE.Vector2(0.074, -0.145),
+      new THREE.Vector2(0.079, -0.065),
+      new THREE.Vector2(0.080,  0.000)
+    ];
+    const upperSleeveGeo = new THREE.LatheGeometry(upperSleevePts, 14);
+    const forearmSleevePts = [
+      new THREE.Vector2(0.050, -0.182),
+      new THREE.Vector2(0.064, -0.148),
+      new THREE.Vector2(0.071, -0.078),
+      new THREE.Vector2(0.070,  0.000)
+    ];
+    const forearmSleeveGeo = new THREE.LatheGeometry(forearmSleevePts, 14);
+
     const makeArm = (side) => {
       const armG = new THREE.Group();
-      armG.position.set(side * 0.212, 0.354, 0.002);
-      const shoulderCap = new THREE.Mesh(new THREE.SphereGeometry(0.080, 10, 8), shellDarkMat);
-      const upperArm = new THREE.Mesh(new THREE.CylinderGeometry(0.078, 0.068, 0.20, 10), shellDarkMat);
-      upperArm.position.y = -0.10;
+      armG.position.set(side * 0.214, 0.354, 0.002);
+
+      const shoulderCap = new THREE.Mesh(new THREE.SphereGeometry(0.081, 12, 10), shellDarkMat);
+      shoulderCap.scale.set(1.06, 1.08, 1.00);
+      shoulderCap.position.set(-side * 0.008, 0.008, 0);
+      shoulderCap.castShadow = true;
+
+      const upperArm = new THREE.Mesh(upperSleeveGeo, shellDarkMat);
       upperArm.castShadow = true;
       armG.add(shoulderCap, upperArm);
 
       const elbowPivot = new THREE.Group();
-      elbowPivot.position.set(0, -0.20, 0);
-      const forearm = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.052, 0.18, 10), shellMainMat);
-      forearm.position.y = -0.09;
-      const hand = new THREE.Mesh(new THREE.SphereGeometry(0.042, 8, 8), skinMat);
-      hand.position.y = -0.205;
-      elbowPivot.add(forearm, hand);
+      elbowPivot.position.set(0, -0.200, 0);
+      const elbow = new THREE.Mesh(new THREE.SphereGeometry(0.069, 10, 8), shellMainMat);
+      const forearm = new THREE.Mesh(forearmSleeveGeo, shellMainMat);
+      forearm.castShadow = true;
+      const sleeveCuff = new THREE.Mesh(new THREE.TorusGeometry(0.050, 0.009, 6, 12), webbingMat);
+      sleeveCuff.rotation.x = Math.PI / 2;
+      sleeveCuff.position.y = -0.176;
+
+      const hand = new THREE.Mesh(new THREE.SphereGeometry(0.043, 10, 8), skinMat);
+      hand.scale.set(0.88, 1.08, 0.84);
+      hand.position.y = -0.208;
+      const thumb = new THREE.Mesh(new THREE.SphereGeometry(0.017, 6, 6), skinMat);
+      thumb.scale.set(0.8, 1.35, 0.85);
+      thumb.position.set(-side * 0.028, -0.198, 0.022);
+      thumb.rotation.z = side * 0.35;
+      elbowPivot.add(elbow, forearm, sleeveCuff, hand, thumb);
+
+      if (side < 0) {
+        const watchBand = new THREE.Mesh(new THREE.TorusGeometry(0.044, 0.0075, 6, 10), webbingMat);
+        watchBand.rotation.x = Math.PI / 2;
+        watchBand.position.y = -0.184;
+        const watchFace = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.009, 8), packEarthMat);
+        watchFace.rotation.z = Math.PI / 2;
+        watchFace.position.set(-0.046, -0.184, 0.008);
+        elbowPivot.add(watchBand, watchFace);
+      }
+
       armG.add(elbowPivot);
       upperBodyPivot.add(armG);
       return { shoulder: armG, elbow: elbowPivot };
@@ -7369,55 +7528,233 @@
     const leftArmRig = makeArm(-1);
     const rightArmRig = makeArm(1);
 
-    // 머리 & 랜덤 컬러 골지 숏비니
+    // 머리 피벗 (눈·코·입·눈썹·귀·앞머리/옆머리/뒷목 헤어 + 랜덤 컬러 골지 숏비니)
     const headPivot = new THREE.Group();
     headPivot.position.set(0, 0.468, 0);
     upperBodyPivot.add(headPivot);
 
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.184, 16, 14), skinMat);
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.064, 0.08, 10), skinMat);
+    neck.position.y = 0.015;
+    headPivot.add(neck);
+
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.184, 22, 20), skinMat);
     head.scale.set(0.98, 1.03, 0.96);
     head.position.y = 0.185;
     head.castShadow = true;
+    headPivot.add(head);
+
+    // 귀
+    [-0.178, 0.178].forEach(ex => {
+      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.032, 10, 8), skinMat);
+      ear.scale.set(0.60, 1.05, 0.80);
+      ear.position.set(ex, 0.178, -0.005);
+      headPivot.add(ear);
+    });
+
+    // 콧대
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.015, 8, 8), skinMat);
+    nose.scale.set(0.85, 0.85, 1.15);
+    nose.position.set(0, 0.162, 0.176);
+    headPivot.add(nose);
+
+    // 반눈 (눈동자 + 하이라이트 + 윗눈꺼풀 + 속눈썹 라인)
+    const makeEye = (ex) => {
+      const eg = new THREE.Group();
+      eg.position.set(ex, 0.193, 0.167);
+      const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.0180, 10, 8), eyeMat);
+      pupil.scale.set(1.02, 0.84, 0.56);
+      const shine = new THREE.Mesh(new THREE.SphereGeometry(0.0044, 6, 6), eyeShineMat);
+      shine.position.set(0.0046, 0.0020, 0.0100);
+
+      const upperLid = new THREE.Mesh(
+        new THREE.SphereGeometry(0.0205, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.47),
+        skinMat
+      );
+      upperLid.scale.set(1.06, 0.92, 0.68);
+      upperLid.position.set(0, 0.0036, 0.002);
+      upperLid.rotation.x = 0.20;
+      upperLid.rotation.z = ex < 0 ? 0.06 : -0.06;
+
+      const lashLine = new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.0040, 0.006), eyeMat);
+      lashLine.position.set(0, 0.0044, 0.0115);
+      lashLine.rotation.z = ex < 0 ? 0.06 : -0.06;
+
+      eg.add(pupil, shine, upperLid, lashLine);
+      headPivot.add(eg);
+      return eg;
+    };
+    const eyeL = makeEye(-0.056);
+    const eyeR = makeEye(0.056);
+
+    // 일자형 눈썹
+    [-0.058, 0.058].forEach(bx => {
+      const brow = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.0088, 0.008), hairMat);
+      brow.position.set(bx, 0.226, 0.168);
+      brow.rotation.z = bx < 0 ? -0.02 : 0.02;
+      headPivot.add(brow);
+    });
+
+    // 차분한 일자 입매
+    const calmMouth = new THREE.Mesh(new THREE.CylinderGeometry(0.0034, 0.0034, 0.032, 8), lipMat);
+    calmMouth.rotation.z = Math.PI / 2;
+    calmMouth.position.set(0, 0.125, 0.172);
+    headPivot.add(calmMouth);
+
+    // 뒤통수 · 뒷목 레이어드 · 옆머리 · 앞머리
     const backHair = new THREE.Mesh(
-      new THREE.SphereGeometry(0.190, 14, 10, Math.PI * 0.88, Math.PI * 1.24, Math.PI * 0.22, Math.PI * 0.56),
+      new THREE.SphereGeometry(0.192, 18, 12, Math.PI * 0.88, Math.PI * 1.24, Math.PI * 0.22, Math.PI * 0.56),
       hairMat
     );
+    backHair.scale.set(1.00, 1.02, 0.99);
     backHair.position.set(0, 0.185, -0.004);
-    headPivot.add(head, backHair);
+    headPivot.add(backHair);
 
+    for (let hi = -2; hi <= 2; hi++) {
+      const lock = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 8), hairMat);
+      lock.scale.set(0.90, 1.68, 0.65);
+      lock.position.set(hi * 0.046, 0.088, -0.156 + Math.abs(hi) * 0.014);
+      lock.rotation.x = 0.26;
+      lock.rotation.z = hi * -0.14;
+      headPivot.add(lock);
+    }
+
+    [-0.166, 0.166].forEach(sx => {
+      const sideLock = new THREE.Mesh(new THREE.SphereGeometry(0.025, 8, 8), hairMat);
+      sideLock.scale.set(0.62, 1.85, 0.82);
+      sideLock.position.set(sx, 0.204, 0.042);
+      sideLock.rotation.z = sx < 0 ? 0.10 : -0.10;
+      headPivot.add(sideLock);
+    });
+
+    [
+      { x: -0.094, y: 0.266, rz: -0.34, sy: 1.55 },
+      { x: -0.044, y: 0.262, rz: -0.22, sy: 1.65 },
+      { x:  0.012, y: 0.266, rz: -0.10, sy: 1.48 },
+      { x:  0.062, y: 0.260, rz:  0.24, sy: 1.62 },
+      { x:  0.102, y: 0.265, rz:  0.38, sy: 1.42 }
+    ].forEach(b => {
+      const bang = new THREE.Mesh(new THREE.SphereGeometry(0.024, 8, 8), hairMat);
+      bang.scale.set(0.84, b.sy, 0.54);
+      bang.position.set(b.x, b.y, 0.148 - Math.abs(b.x) * 0.22);
+      bang.rotation.x = -0.24;
+      bang.rotation.z = b.rz;
+      headPivot.add(bang);
+    });
+
+    // 랜덤 컬러 골지 숏비니 + 리브 + 라벨 패치
     const beanieGroup = new THREE.Group();
     beanieGroup.position.set(0, 0.236, -0.008);
     beanieGroup.rotation.x = -0.18;
     const beanieDome = new THREE.Mesh(
-      new THREE.SphereGeometry(0.194, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.54),
+      new THREE.SphereGeometry(0.194, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.54),
       beanieMat
     );
     beanieDome.scale.set(1.01, 1.06, 1.01);
-    const beanieCuff = new THREE.Mesh(new THREE.TorusGeometry(0.182, 0.030, 8, 18), beanieCuffMat);
+    beanieDome.castShadow = true;
+    const beanieCuff = new THREE.Mesh(new THREE.TorusGeometry(0.182, 0.030, 10, 24), beanieCuffMat);
     beanieCuff.rotation.x = Math.PI / 2;
     beanieCuff.scale.set(1.01, 1.01, 1.28);
     beanieCuff.position.y = 0.012;
-    beanieGroup.add(beanieDome, beanieCuff);
+    beanieCuff.castShadow = true;
+
+    for (let ri = 0; ri < 6; ri++) {
+      const rib = new THREE.Mesh(
+        new THREE.TorusGeometry(0.194, 0.0045, 6, 18, Math.PI),
+        beanieCuffMat
+      );
+      rib.rotation.y = (ri * Math.PI) / 6;
+      rib.scale.set(1.01, 1.06, 1.01);
+      beanieGroup.add(rib);
+    }
+
+    const beanieLabel = new THREE.Mesh(new THREE.BoxGeometry(0.040, 0.022, 0.008), mustardMat);
+    beanieLabel.position.set(-0.072, 0.014, 0.196);
+    beanieLabel.rotation.y = -0.36;
+    beanieGroup.add(beanieDome, beanieCuff, beanieLabel);
     headPivot.add(beanieGroup);
 
-    // 웨더드 올리브 롤탑 배낭 + 발포매트 + 트레킹 폴 한 쌍
+    // 웨더드 올리브 롤탑 배낭 + 파라코드 + 발포매트 + 날진 물통 + 트레킹 폴 한 쌍 + 티타늄 컵
     const packGroup = new THREE.Group();
-    const pack = new THREE.Mesh(new THREE.CylinderGeometry(0.148, 0.138, 0.43, 10), packOliveMat);
+    const pack = new THREE.Mesh(new THREE.CylinderGeometry(0.148, 0.138, 0.43, 12), packOliveMat);
     pack.scale.set(1.12, 1.0, 0.74);
     pack.position.set(0, 0.25, -0.242);
     pack.castShadow = true;
-    const rollTop = new THREE.Mesh(new THREE.CylinderGeometry(0.064, 0.066, 0.33, 8), packEarthMat);
+    const rollTop = new THREE.Mesh(new THREE.CylinderGeometry(0.064, 0.066, 0.33, 10), packEarthMat);
     rollTop.rotation.z = Math.PI / 2;
     rollTop.position.set(0, 0.478, -0.238);
-    const zPad = new THREE.Mesh(new THREE.BoxGeometry(0.40, 0.105, 0.115), mutedPadMat);
-    zPad.position.set(0, 0.02, -0.272);
-    const poleL = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.006, 0.44, 6), poleCarbonMat);
-    poleL.position.set(0.192, 0.30, -0.274);
-    const poleGrip = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.011, 0.11, 6), corkGripMat);
-    poleGrip.position.set(0.192, 0.51, -0.274);
+    rollTop.castShadow = true;
     const yStrap = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.33, 0.014), webbingMat);
     yStrap.position.set(0, 0.35, -0.348);
-    packGroup.add(pack, rollTop, zPad, poleL, poleGrip, yStrap);
+    packGroup.add(pack, rollTop, yStrap);
+
+    const bungeePts = [
+      new THREE.Vector3(-0.11, 0.39, -0.348),
+      new THREE.Vector3( 0.11, 0.31, -0.348),
+      new THREE.Vector3(-0.11, 0.23, -0.348),
+      new THREE.Vector3( 0.11, 0.15, -0.348)
+    ];
+    packGroup.add(new THREE.Mesh(
+      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(bungeePts), 16, 0.0055, 6, false),
+      paracordMat
+    ));
+
+    const zPad = new THREE.Mesh(new THREE.BoxGeometry(0.40, 0.105, 0.115), mutedPadMat);
+    zPad.position.set(0, 0.02, -0.272);
+    zPad.castShadow = true;
+    [-0.12, 0.12].forEach(sx => {
+      const padStrap = new THREE.Mesh(new THREE.BoxGeometry(0.020, 0.120, 0.126), webbingMat);
+      padStrap.position.set(sx, 0.02, -0.272);
+      packGroup.add(padStrap);
+    });
+    packGroup.add(zPad);
+
+    const nalgene = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 0.158, 10), nalgeneMat);
+    nalgene.position.set(0.178, 0.18, -0.236);
+    const nalgeneCap = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.024, 0.024, 8), webbingMat);
+    nalgeneCap.position.set(0.178, 0.270, -0.236);
+    packGroup.add(nalgene, nalgeneCap);
+
+    [-0.018, 0.018].forEach((pzOff, idx) => {
+      const poleG = new THREE.Group();
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.0075, 0.0065, 0.44, 6), poleCarbonMat);
+      shaft.position.y = 0.28;
+      const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.011, 0.11, 6), corkGripMat);
+      grip.position.y = 0.49;
+      const basket = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.008, 8), webbingMat);
+      basket.position.y = 0.095;
+      const tip = new THREE.Mesh(new THREE.ConeGeometry(0.005, 0.028, 6), titaniumMat);
+      tip.rotation.x = Math.PI;
+      tip.position.y = 0.048;
+      poleG.add(shaft, grip, basket, tip);
+      poleG.position.set(0.194, 0.08, -0.274 + pzOff);
+      poleG.rotation.z = idx === 0 ? -0.05 : -0.08;
+      poleG.rotation.x = idx === 0 ? 0.04 : -0.03;
+      packGroup.add(poleG);
+    });
+    const poleStrap = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.018, 0.068), webbingMat);
+    poleStrap.position.set(0.192, 0.36, -0.274);
+    packGroup.add(poleStrap);
+
+    const toolPouch = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.128, 0.058), pouchMat);
+    toolPouch.position.set(-0.180, 0.18, -0.242);
+    const pouchFlap = new THREE.Mesh(new THREE.BoxGeometry(0.050, 0.032, 0.062), webbingMat);
+    pouchFlap.position.set(-0.180, 0.236, -0.242);
+    const paracordLoop = new THREE.Mesh(new THREE.TorusGeometry(0.020, 0.005, 6, 10), paracordMat);
+    paracordLoop.rotation.y = Math.PI / 2;
+    paracordLoop.position.set(-0.180, 0.105, -0.242);
+    packGroup.add(toolPouch, pouchFlap, paracordLoop);
+
+    const packMugPivot = new THREE.Group();
+    packMugPivot.position.set(-0.178, 0.34, -0.285);
+    const mugCarabiner = new THREE.Mesh(new THREE.TorusGeometry(0.015, 0.0034, 6, 8), webbingMat);
+    const mugBody = new THREE.Mesh(new THREE.CylinderGeometry(0.039, 0.036, 0.076, 12), titaniumMat);
+    mugBody.position.set(-0.016, -0.048, 0);
+    mugBody.rotation.z = 0.22;
+    const mugHandle = new THREE.Mesh(new THREE.TorusGeometry(0.018, 0.0034, 6, 8), titaniumMat);
+    mugHandle.position.set(0.012, -0.040, 0);
+    packMugPivot.add(mugCarabiner, mugBody, mugHandle);
+    packGroup.add(packMugPivot);
+
     upperBodyPivot.add(packGroup);
 
     scene.add(g);
@@ -7426,15 +7763,24 @@
       parts: {
         bodyPivot,
         upperBodyPivot,
+        headPivot,
         leftLeg: leftLegRig.hip,
         leftKnee: leftLegRig.knee,
+        leftAnkle: leftLegRig.ankle,
         rightLeg: rightLegRig.hip,
         rightKnee: rightLegRig.knee,
+        rightAnkle: rightLegRig.ankle,
         leftArm: leftArmRig.shoulder,
         leftElbow: leftArmRig.elbow,
         rightArm: rightArmRig.shoulder,
         rightElbow: rightArmRig.elbow,
-        packGroup
+        packGroup,
+        eyeL,
+        eyeR,
+        scarfTail,
+        packMugPivot,
+        blinkTimer: 1.8 + Math.random() * 3.0,
+        blinkAge: 0
       }
     };
   }
@@ -7509,8 +7855,64 @@
       });
     }
 
+    tg.userData.isRemoteOwned = true;
     scene.add(tg);
     return tg;
+  }
+
+  function buildRemoteChair() {
+    const cg = new THREE.Group();
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0x3b82f6, metalness: 0.78, roughness: 0.28 });
+    const hubMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.45, roughness: 0.52 });
+    const fabricMat = new THREE.MeshStandardMaterial({
+      color: 0xc26d2d, map: texRipstop, roughness: 0.78, side: THREE.DoubleSide
+    });
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.85 });
+
+    const addStrut = (pA, pB, r, mat) => {
+      const dir = new THREE.Vector3().subVectors(pB, pA);
+      const len = dir.length();
+      const mesh = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 6), mat);
+      mesh.position.copy(pA).addScaledVector(dir, 0.5);
+      mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+      cg.add(mesh);
+    };
+
+    const hubL = new THREE.Vector3(-0.17, 0.23, -0.02);
+    const hubR = new THREE.Vector3(0.17, 0.23, -0.02);
+    addStrut(hubL, hubR, 0.014, hubMat);
+
+    const topL = new THREE.Vector3(-0.27, 0.72, -0.26);
+    const topR = new THREE.Vector3(0.27, 0.72, -0.26);
+    const botL = new THREE.Vector3(-0.28, 0.37, 0.24);
+    const botR = new THREE.Vector3(0.28, 0.37, 0.24);
+
+    addStrut(hubL, new THREE.Vector3(-0.26, 0.018, 0.23), 0.009, poleMat);
+    addStrut(hubR, new THREE.Vector3(0.26, 0.018, 0.23), 0.009, poleMat);
+    addStrut(hubL, new THREE.Vector3(-0.24, 0.018, -0.25), 0.009, poleMat);
+    addStrut(hubR, new THREE.Vector3(0.24, 0.018, -0.25), 0.009, poleMat);
+    addStrut(hubL, topL, 0.009, poleMat);
+    addStrut(hubR, topR, 0.009, poleMat);
+    addStrut(hubL, botL, 0.009, poleMat);
+    addStrut(hubR, botR, 0.009, poleMat);
+
+    const seat = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.03, 0.44), fabricMat);
+    seat.position.set(0, 0.34, 0.02);
+    seat.rotation.x = -0.22;
+    seat.castShadow = true;
+    const back = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.46, 0.03), fabricMat);
+    back.position.set(0, 0.54, -0.21);
+    back.rotation.x = -0.34;
+    back.castShadow = true;
+    const headPad = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.065, 0.026), trimMat);
+    headPad.position.set(0, 0.70, -0.25);
+    headPad.rotation.x = -0.32;
+    cg.add(seat, back, headPad);
+
+    cg.scale.set(0.95, 0.80, 0.94);
+    cg.userData.isRemoteOwned = true;
+    scene.add(cg);
+    return cg;
   }
 
   function removeRemotePlayer(uid) {
@@ -7518,6 +7920,7 @@
     if (!rp) return;
     if (rp.avatar && rp.avatar.group) scene.remove(rp.avatar.group);
     if (rp.tentGroup) scene.remove(rp.tentGroup);
+    if (rp.chairGroup) scene.remove(rp.chairGroup);
     remotePlayers.delete(uid);
   }
 
@@ -7584,6 +7987,7 @@
               tentGroup: null,
               tentStyle: null,
               tentDoorOpen: true,
+              chairGroup: null,
               targetPos: new THREE.Vector3(d.x, d.y || 0, d.z),
               targetYaw: d.yaw || 0,
               moving: !!d.moving,
@@ -7618,6 +8022,18 @@
             scene.remove(rp.tentGroup);
             rp.tentGroup = null;
             rp.tentStyle = null;
+          }
+
+          // Sync remote player's pitched camping chair (read-only visual, cannot be used by others)
+          if (typeof d.chairX === 'number' && typeof d.chairZ === 'number') {
+            if (!rp.chairGroup) {
+              rp.chairGroup = buildRemoteChair();
+            }
+            rp.chairGroup.position.set(d.chairX, d.chairY || 0, d.chairZ);
+            rp.chairGroup.rotation.y = d.chairYaw || 0;
+          } else if (rp.chairGroup) {
+            scene.remove(rp.chairGroup);
+            rp.chairGroup = null;
           }
         });
 
@@ -7654,7 +8070,11 @@
     const tx = state.tentPitched ? Math.round(tentOrigin.x * 20) / 20 : null;
     const ty = state.tentPitched ? Math.round(tentOrigin.y * 20) / 20 : null;
     const tz = state.tentPitched ? Math.round(tentOrigin.z * 20) / 20 : null;
-    const sig = `${rx},${ry},${rz},${rYaw},${isMoving?1:0},${state.sitting?1:0},${state.insideTent?1:0},${state.tentPitched?1:0},${state.tentStyle},${state.tentDoorOpen?1:0},${tx},${ty},${tz}`;
+    const cx = state.chairPitched ? Math.round(chairWorldPos.x * 20) / 20 : null;
+    const cy = state.chairPitched ? Math.round(chairWorldPos.y * 20) / 20 : null;
+    const cz = state.chairPitched ? Math.round(chairWorldPos.z * 20) / 20 : null;
+    const cYaw = (state.chairPitched && chairGroup) ? Math.round(chairGroup.rotation.y * 20) / 20 : null;
+    const sig = `${rx},${ry},${rz},${rYaw},${isMoving?1:0},${state.sitting?1:0},${state.insideTent?1:0},${state.tentPitched?1:0},${state.tentStyle},${state.tentDoorOpen?1:0},${tx},${ty},${tz},${cx},${cy},${cz},${cYaw}`;
 
     const minInterval = sig !== mpLastSignature ? 240 : 6000;
     if (!force && now - mpLastPushTime < minInterval) return;
@@ -7672,6 +8092,7 @@
       tentStyle: state.tentStyle,
       tentDoorOpen: state.tentDoorOpen,
       tentX: tx, tentY: ty, tentZ: tz, tentYaw: state.tentPitched ? Math.round(tentYaw * 20) / 20 : null,
+      chairX: cx, chairY: cy, chairZ: cz, chairYaw: cYaw,
       updatedAt: Date.now()
     }).catch(() => {});
   }
@@ -7699,10 +8120,13 @@
       if (rp.sitting) {
         p.bodyPivot.position.y = -0.22;
         if (p.upperBodyPivot) p.upperBodyPivot.rotation.x = -0.16;
+        if (p.headPivot) p.headPivot.rotation.y = Math.sin(t * 0.4 + rp.walkCycle) * 0.14;
         p.leftLeg.rotation.x = -1.20;
         p.rightLeg.rotation.x = -1.12;
         if (p.leftKnee) p.leftKnee.rotation.x = 0.98;
         if (p.rightKnee) p.rightKnee.rotation.x = 1.06;
+        if (p.leftAnkle) p.leftAnkle.rotation.x = 0.24;
+        if (p.rightAnkle) p.rightAnkle.rotation.x = -0.02;
         p.leftArm.rotation.x = -0.34;
         p.rightArm.rotation.x = -0.30;
         if (p.leftElbow) p.leftElbow.rotation.x = -0.62;
@@ -7713,16 +8137,48 @@
         if (animMove) rp.walkCycle += dt * 8.6;
         p.bodyPivot.position.y = animMove ? Math.abs(Math.sin(rp.walkCycle)) * 0.040 : Math.sin(t * 1.6) * 0.010;
         if (p.upperBodyPivot) p.upperBodyPivot.rotation.x = animMove ? 0.06 : 0.02;
+        if (p.headPivot) p.headPivot.rotation.y = animMove ? Math.sin(rp.walkCycle) * 0.04 : Math.sin(t * 0.35 + rp.walkCycle) * 0.16;
         const swing = animMove ? Math.sin(rp.walkCycle) * 0.48 : 0;
         const cosW = animMove ? Math.cos(rp.walkCycle) : 0;
         p.leftLeg.rotation.x = swing;
         p.rightLeg.rotation.x = -swing;
-        if (p.leftKnee) p.leftKnee.rotation.x = animMove ? Math.max(0, -cosW) * 0.62 : 0.06;
-        if (p.rightKnee) p.rightKnee.rotation.x = animMove ? Math.max(0, cosW) * 0.62 : 0.06;
+        const lKnee = animMove ? Math.max(0, -cosW) * 0.62 : 0.06;
+        const rKnee = animMove ? Math.max(0, cosW) * 0.62 : 0.06;
+        if (p.leftKnee) p.leftKnee.rotation.x = lKnee;
+        if (p.rightKnee) p.rightKnee.rotation.x = rKnee;
+        if (p.leftAnkle) p.leftAnkle.rotation.x = -lKnee * 0.28;
+        if (p.rightAnkle) p.rightAnkle.rotation.x = -rKnee * 0.28;
         p.leftArm.rotation.x = -swing * 0.65;
         p.rightArm.rotation.x = swing * 0.65;
         if (p.leftElbow) p.leftElbow.rotation.x = animMove ? -0.32 : -0.18;
         if (p.rightElbow) p.rightElbow.rotation.x = animMove ? -0.32 : -0.18;
+        if (p.packMugPivot) p.packMugPivot.rotation.z = animMove ? Math.sin(rp.walkCycle) * 0.20 : Math.sin(t * 1.6) * 0.04;
+      }
+
+      // 드로우코드 흔들림 및 자연스러운 눈 깜빡임
+      if (p.scarfTail) {
+        p.scarfTail.rotation.x = 0.08 + Math.sin(t * 3.1) * 0.12;
+        p.scarfTail.rotation.z = Math.cos(t * 2.3) * 0.10;
+      }
+      if (typeof p.blinkTimer === 'number') {
+        p.blinkTimer -= dt;
+        if (p.blinkTimer <= 0) {
+          p.blinkAge += dt;
+          if (p.blinkAge < 0.08) {
+            const sy = Math.max(0.08, 1 - (p.blinkAge / 0.08) * 0.92);
+            if (p.eyeL) p.eyeL.scale.y = sy;
+            if (p.eyeR) p.eyeR.scale.y = sy;
+          } else if (p.blinkAge < 0.16) {
+            const sy = 0.08 + ((p.blinkAge - 0.08) / 0.08) * 0.92;
+            if (p.eyeL) p.eyeL.scale.y = sy;
+            if (p.eyeR) p.eyeR.scale.y = sy;
+          } else {
+            if (p.eyeL) p.eyeL.scale.y = 1;
+            if (p.eyeR) p.eyeR.scale.y = 1;
+            p.blinkAge = 0;
+            p.blinkTimer = 2.4 + Math.random() * 3.8;
+          }
+        }
       }
     });
     if (removedAny) updateOnlineCountUI();
@@ -7794,6 +8250,7 @@
     tentGroup = new THREE.Group();
     tentGroup.position.copy(tentOrigin);
     tentGroup.rotation.y = tentYaw;
+    tentGroup.userData.isOwnEquipment = true;
 
     const palette = {
       tunnel_green: { fly: 0x264d38, inner: 0xd6d3c4, trim: 0xd97706, sleeve: 0x1a2e23, pole: 0xd4d4d8, floor: 0x1b2432 },
@@ -9145,16 +9602,18 @@
     chairGroup.scale.set(0.95, 0.80, 0.94);
     chairGroup.position.set(cx, surf.y, cz);
     chairGroup.rotation.y = playerYaw;
+    chairGroup.userData.isOwnEquipment = true;
     scene.add(chairGroup);
 
     chairWorldPos.set(cx, surf.y, cz);
     state.chairPitched = true;
     updateCampActionButtons();
+    pushMyMultiplayerState(true);
     return surf;
   }
 
   function toggleSitOnChair() {
-    if (!state.chairPitched || !chairGroup) return;
+    if (!state.chairPitched || !chairGroup || !chairGroup.userData.isOwnEquipment) return;
     state.insideTent = false;
     state.lyingInTent = false;
     const enterBtn = document.getElementById('btn-enter-tent');
@@ -10613,9 +11072,9 @@
   }
 
   function toggleEnterTent() {
-    if (!state.tentPitched || !tentGroup) {
+    if (!state.tentPitched || !tentGroup || !tentGroup.userData.isOwnEquipment) {
       pitchTentAtPlayer(state.tentStyle);
-      showToast('⛺ 현재 위치에 텐트를 먼저 설치했습니다.');
+      showToast('⛺ 현재 위치에 내 텐트를 먼저 설치했습니다.');
     }
     state.sitting = false;
     state.insideTent = !state.insideTent;
@@ -10649,8 +11108,8 @@
   }
 
   function toggleTentDoor() {
-    if (!state.tentPitched || !tentGroup) {
-      showToast('⛺ 텐트를 먼저 설치해 주세요.');
+    if (!state.tentPitched || !tentGroup || !tentGroup.userData.isOwnEquipment) {
+      showToast('⛺ 본인이 설치한 텐트만 문을 여닫을 수 있습니다.');
       return;
     }
     state.tentDoorOpen = !state.tentDoorOpen;
@@ -10666,7 +11125,7 @@
   }
 
   function toggleLieDown() {
-    if (!state.tentPitched || !tentGroup) {
+    if (!state.tentPitched || !tentGroup || !tentGroup.userData.isOwnEquipment) {
       pitchTentAtPlayer(state.tentStyle);
     }
     if (!state.insideTent) {
@@ -10928,9 +11387,7 @@
           e.type === 'pointerup' &&
           !wasPinching &&
           endedDragId === e.pointerId &&
-          Math.hypot(e.clientX - downX, e.clientY - downY) < 9 &&
-          state.chairPitched &&
-          chairGroup
+          Math.hypot(e.clientX - downX, e.clientY - downY) < 9
         ) {
           const ndc = new THREE.Vector2(
             (e.clientX / window.innerWidth) * 2 - 1,
@@ -10938,8 +11395,24 @@
           );
           const rc = new THREE.Raycaster();
           rc.setFromCamera(ndc, camera);
-          if (rc.intersectObject(chairGroup, true).length > 0) {
+          if (state.chairPitched && chairGroup && chairGroup.userData.isOwnEquipment && rc.intersectObject(chairGroup, true).length > 0) {
             toggleSitOnChair();
+          } else if (remotePlayers && remotePlayers.size > 0) {
+            let hitRemoteChair = false;
+            let hitRemoteTent = false;
+            remotePlayers.forEach((rp) => {
+              if (!hitRemoteChair && rp.chairGroup && rc.intersectObject(rp.chairGroup, true).length > 0) {
+                hitRemoteChair = true;
+              }
+              if (!hitRemoteTent && rp.tentGroup && rc.intersectObject(rp.tentGroup, true).length > 0) {
+                hitRemoteTent = true;
+              }
+            });
+            if (hitRemoteChair) {
+              showToast('🪑 다른 백패커의 의자입니다. 본인이 설치한 의자만 사용할 수 있습니다.');
+            } else if (hitRemoteTent) {
+              showToast('⛺ 다른 백패커의 텐트입니다. 본인이 설치한 텐트만 이용할 수 있습니다.');
+            }
           }
         }
         camState.dragging = false;
